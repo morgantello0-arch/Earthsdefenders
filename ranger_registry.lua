@@ -136,4 +136,43 @@ function Registry.revoke(username)
     )
 end
 
+function Registry.initializePositions()
+    local data = DB.load(DATABASE)
+
+    if type(data) ~= "table" then
+        data = {}
+    end
+
+    if type(data.records) ~= "table" then
+        data.records = {}
+    end
+
+    if type(data.positions) ~= "table" then
+        data.positions = {}
+    end
+
+    local positions = {
+        RED = "Tyrannosaurus",
+        BLUE = "Triceratops",
+        BLACK = "Mastodon",
+        YELLOW = "Sabertooth Tiger",
+        PINK = "Pterodactyl"
+    }
+
+    for designation, zord in pairs(positions) do
+        if not data.positions[designation] then
+            data.positions[designation] = {
+                designation = designation,
+                zord = zord,
+                status = "VACANT",
+                username = nil
+            }
+        end
+    end
+
+    return DB.save(DATABASE, data)
+end
+
+Registry.initializePositions()
+
 return Registry
