@@ -124,23 +124,51 @@ function Registry.updatePermission(username, permission)
     )
 end
 
-function Registry.revoke(username)
-    local ranger = Registry.findByUsername(username)
-
-    if not ranger then
-        return false, "Ranger not found"
+function Registry.revoke(targetUsername, actorUsername)
+    local data = DB.load(DATABASE)
+    if not data then
+        return false, "Database unavailable"
     end
 
-    ranger.status = "REMOVED"
-    ranger.communicator_access = false
-    ranger.removed_at = os.epoch("utc")
+    local actor
+    local target
 
-    return DB.update(
-        DATABASE,
-        username,
-        ranger,
-        ID_FIELD
-    )
+    for _, ranger in ipairs(data.records) do
+        if ranger.username == actorUsername then
+            actor = ranger
+        end
+
+        if ranger.username == targetUsername then
+            target = ranger
+        end
+    end
+
+    if not actor or actor.status ~= "ACTIVE"
+    or actor.designation ~= "RED" then
+        return false, "Red Ranger authorization required"
+    end
+
+    if not target or target.status ~= "ACTIVE" then
+        return false, "Target Ranger not found or inactive"
+    end
+
+    if targetUsername == actorUsername then
+        return false, "Use resignation instead"
+    end
+
+    target.status = "REMOVED"
+    target.communicator_access = false
+    target.removed_at = os.epoch("utc")
+
+    local position = data.positions[target.designation]
+
+    if position then
+        position.status = "VACANT"
+        position.username = nil
+        position.replacement_requires_approval = true
+    end
+
+    return DB.save(DATABASE, data)
 end
 
 function Registry.initializePositions()
@@ -256,5 +284,100 @@ function Registry.assignRandom(username)
 
     return true, selected
 end
+function Registry.resign(username)
+    local data = DB.load(DATABASE)
+    if not data then
+        return false, "Database unavailable"
+    end
 
+    local target
+
+    for _, ranger in ipairs(data.records) do
+        if ranger.username == username
+        and ranger.status == "ACTIVE" then
+            target = ranger
+            break
+        end
+    end
+
+    if not target then
+        return false, "Active Ranger not found"
+    end
+
+    target.status = "REMOVED"
+    target.communicator_access = false
+    target.removed_at = os.epoch("utc")
+    target.removal_reason = "RESIGNED"
+
+    local position = data.positions[target.designation]
+
+    if position then
+        position.status = "VACANT"
+        position.username = nil
+        position.replacement_requires_approval =
+            target.designation ~= "RED"
+    end
+
+    return DB.save(DATABASE, data)
+end
+function Registry.approveReplacement(username, designation, actorUsername)
+    local data = DB.load(DATABASE)
+
+    if type(data) ~= "table"
+    or type(data.records) ~= "table"
+    or type(data.positions) ~= "table" then
+        return false, "Database unavailable"
+    end
+
+    local actor
+    local candidate
+
+    for _, ranger in ipairs(data.records) do
+        if ranger.username == actorUsername then
+            actor = ranger
+        end
+
+        if ranger.username == username then
+            candidate = ranger
+        end
+    end
+
+    if not actor
+    or actor.status ~= "ACTIVE"
+    or actor.designation ~= "RED" then
+        return false, "Red Ranger authorization required"
+    end
+
+    if not candidate
+    or candidate.status ~= "ELIGIBLE" then
+        return false, "Candidate must complete registration quest"
+    end
+
+    if username == actorUsername then
+        return false, "Cannot replace yourself"
+    end
+
+    local position = data.positions[designation]
+
+    if not position or position.status ~= "VACANT" then
+        return false, "Position is not vacant"
+    end
+
+    if position.replacement_requires_approval ~= true then
+        return false, "Position does not require approval"
+    end
+
+    candidate.designation = designation
+    candidate.status = "ACTIVE"
+    candidate.permission = "RANGER"
+    candidate.communicator_access = true
+    candidate.approved_by = actorUsername
+    candidate.approved_at = os.epoch("utc")
+
+    position.status = "ACTIVE"
+    position.username = username
+    position.replacement_requires_approval = false
+
+    return DB.save(DATABASE, data)
+end
 return Registry
