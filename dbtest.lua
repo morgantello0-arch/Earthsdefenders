@@ -1,54 +1,31 @@
--- Power Rangers: Earth Defenders
--- Database Manager v1 test
---
--- Place this beside database.lua, then run:
---   lua dbtest.lua
+local DB = dofile("database.lua")
 
-term.clear()
-term.setCursorPos(1, 1)
-print("POWER RANGERS")
-print("DATABASE MANAGER TEST")
-print("---------------------")
+print("POWER RANGERS DATABASE TEST")
+print("----------------------------")
 
-local ok, DB = pcall(dofile, "database.lua")
-if not ok then
-    print("LOAD ERROR:")
-    print(tostring(DB))
+if not DB then
+    print("ERROR: Database manager failed to load.")
     return
 end
 
-if not DB.initialized then
-    print("INITIALIZATION FAILED:")
-    print(tostring(DB.initMessage))
-    return
-end
+print("Database manager loaded!")
 
-print("Database initialized.")
-print("Checking database files...")
+local valid = DB.validateAll()
 
-local report = DB.validateAll()
-local allValid = true
+if valid then
+    print("All databases are valid!")
+    print("Creating backup...")
 
-for name, result in pairs(report) do
-    if result.valid then
-        print("[OK] " .. name)
+    local success, result = DB.backupLocal()
+
+    if success then
+        print("Backup created!")
     else
-        print("[ERROR] " .. name .. ": " .. result.message)
-        allValid = false
-    end
-end
-
-if allValid then
-    print("Creating local backup...")
-    local backupOK, backupMessage = DB.backupLocal()
-    if backupOK then
-        print("[OK] " .. backupMessage)
-    else
-        print("[ERROR] " .. tostring(backupMessage))
+        print("Backup failed: " .. tostring(result))
     end
 else
-    print("Backup skipped: fix database errors first.")
+    print("Database validation failed!")
 end
 
-print("---------------------")
-print("TEST COMPLETE")
+print("----------------------------")
+print("TEST FINISHED")
