@@ -164,10 +164,12 @@ function Registry.findByDesignation(designation)
 end
 
 function Registry.hasCommunicatorAccess(username)
-    local ranger = Registry.findByUsername(username)
+    local data = loadData()
+    if not data then return false end
+
+    local ranger = findActiveRecord(data, username)
 
     return ranger ~= nil
-        and ranger.status == "ACTIVE"
         and ranger.communicator_access == true
 end
 
@@ -179,10 +181,14 @@ function Registry.markEligible(username)
     end
 
     local data = loadData()
-    if not data then return false, "Database unavailable" end
+    if not data then
+        return false, "Database unavailable"
+    end
 
-    if findRecord(data, username) then
-        return false, "Username already registered"
+    local previous = findRecord(data, username)
+
+    if previous and previous.status ~= "REMOVED" then
+        return false, "Username already registered or eligible"
     end
 
     table.insert(data.records, {
@@ -197,7 +203,7 @@ function Registry.markEligible(username)
     addAudit(
         data,
         "CANDIDATE_ELIGIBLE",
-        nil,
+        previous and previous.designation or nil,
         nil,
         username,
         "FTB_QUESTS"
@@ -207,6 +213,7 @@ function Registry.markEligible(username)
 end
 
 -- NORMAL REGISTRATION
+
 
 function Registry.register(username, designation, permission)
     local data = loadData()
@@ -220,7 +227,9 @@ function Registry.register(username, designation, permission)
         return false, "Invalid designation"
     end
 
-    if findRecord(data, username) then
+    local previous = findRecord(data, username)
+
+    if previous and previous.status ~= "REMOVED" then
         return false, "Username already registered"
     end
 
@@ -250,13 +259,14 @@ function Registry.register(username, designation, permission)
         data,
         "RANGER_REGISTERED",
         designation,
-        nil,
+        previous and previous.designation or nil,
         username,
         "REGISTRY"
     )
 
     return saveData(data)
 end
+
 
 -- RANDOM ASSIGNMENT
 
@@ -528,6 +538,57 @@ function Registry.getAuditLog(requestingUsername)
     end
 
     return data.audit_log
+end
+
+
+function Registry.initializeFirstRedRanger(username)
+    local data = loadData()
+    if not data then return false, "Database unavailable" end
+
+    if type(username) ~= "string" or username == "" then
+        return false, "Invalid username"
+    end
+
+    local position = data.positions.RED
+
+    if not position or position.status ~= "VACANT" then
+        return false, "Red position is not vacant"
+    end
+
+    if isActiveRedRanger(data, username) then
+        return false, "Already an active Red Ranger"
+    end
+
+   local candidate = findRecord(data, username)
+
+if not candidate or candidate.status ~= "ELIGIBLE" then
+    return false, "Candidate must complete registration quest"
+end
+
+    table.insert(data.records, {
+        username = username,
+        designation = "RED",
+        permission = "RED_RANGER",
+        status = "ACTIVE",
+        communicator_access = true,
+        registered_at = timestamp(),
+        initial_appointment = true
+    })
+
+    position.status = "ACTIVE"
+    position.username = username
+    position.replacement_requires_approval = false
+
+    addAudit(
+        data,
+        "FIRST_RED_RANGER_APPOINTED",
+        "RED",
+        previous and previous.designation or nil,
+        username,
+        "INITIAL_SETUP"
+    )
+
+    return saveData(data)
 end
 Registry.initializePositions()
 return Registry
