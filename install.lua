@@ -1,11 +1,8 @@
 
--- ==========================================
--- POWER RANGERS: EARTH DEFENDERS
--- COMMAND CENTER INSTALLER
--- ==========================================
+-- EARTH DEFENDERS DIAGNOSTIC INSTALLER
 
 local BASE_URL =
-"https://raw.githubusercontent.com/morgantello0-arch/earth-defenders/main/"
+"https://raw.githubusercontent.com/YOUR_USERNAME/earth-defenders/main/"
 
 local files = {
     "earthdefenders.lua"
@@ -14,52 +11,72 @@ local files = {
 term.clear()
 term.setCursorPos(1, 1)
 
-print("================================")
-print("   EARTH DEFENDERS INSTALLER")
-print("================================")
-print("")
+print("EARTH DEFENDERS INSTALLER")
+print("-------------------------")
 
 if not http then
-    print("ERROR: HTTP is disabled!")
+    printError("HTTP API unavailable.")
     return
 end
 
-print("Checking Command Center...")
-
 for _, file in ipairs(files) do
-    print("Downloading " .. file .. "...")
+    local url = BASE_URL .. file
 
-    local response, err = http.get(BASE_URL .. file)
+    print("Connecting to GitHub...")
+    print(url)
+
+    local response, err = http.get(url)
 
     if not response then
-        print("Download failed: " .. tostring(err))
+        printError("DOWNLOAD ERROR:")
+        printError(tostring(err))
+        print("")
+        print("Check URL, HTTP settings and internet.")
+        return
+    end
+
+    local status = response.getResponseCode()
+    print("HTTP status: " .. tostring(status))
+
+    if status ~= 200 then
+        response.close()
+        printError("GitHub returned an error.")
         return
     end
 
     local content = response.readAll()
     response.close()
 
+    if not content or #content == 0 then
+        printError("Downloaded file is empty.")
+        return
+    end
+
     local handle = fs.open(file, "w")
+
+    if not handle then
+        printError("Could not save " .. file)
+        return
+    end
+
     handle.write(content)
     handle.close()
 
     print(file .. " installed!")
 end
 
--- Create automatic startup
 local startup = fs.open("startup.lua", "w")
 
-startup.write([[
-shell.run("earthdefenders")
-]])
+if not startup then
+    printError("Could not create startup.lua")
+    return
+end
 
+startup.write('shell.run("earthdefenders")\n')
 startup.close()
 
 print("")
-print("================================")
-print(" INSTALLATION COMPLETE!")
-print("================================")
-print("")
+print("INSTALLATION COMPLETE!")
 print("Restarting in 5 seconds...")
 
 sleep(5)
