@@ -1,47 +1,66 @@
-local monitor = peripheral.find("monitor")
 
-if not monitor then
-    error("No monitor connected!")
+-- ==========================================
+-- POWER RANGERS: EARTH DEFENDERS
+-- COMMAND CENTER INSTALLER
+-- ==========================================
+
+local BASE_URL =
+"https://raw.githubusercontent.com/morgantello0-arch/earth-defenders/main/"
+
+local files = {
+    "earthdefenders.lua"
+}
+
+term.clear()
+term.setCursorPos(1, 1)
+
+print("================================")
+print("   EARTH DEFENDERS INSTALLER")
+print("================================")
+print("")
+
+if not http then
+    print("ERROR: HTTP is disabled!")
+    return
 end
 
-monitor.setTextScale(0.5)
-monitor.setBackgroundColor(colors.black)
-monitor.setTextColor(colors.white)
-monitor.clear()
+print("Checking Command Center...")
 
-local function center(y, message, color)
-    local width, height = monitor.getSize()
-    monitor.setCursorPos(
-        math.max(1, math.floor((width - #message) / 2) + 1),
-        y
-    )
-    monitor.setTextColor(color)
-    monitor.write(message)
+for _, file in ipairs(files) do
+    print("Downloading " .. file .. "...")
+
+    local response, err = http.get(BASE_URL .. file)
+
+    if not response then
+        print("Download failed: " .. tostring(err))
+        return
+    end
+
+    local content = response.readAll()
+    response.close()
+
+    local handle = fs.open(file, "w")
+    handle.write(content)
+    handle.close()
+
+    print(file .. " installed!")
 end
 
-local function display()
-    monitor.clear()
+-- Create automatic startup
+local startup = fs.open("startup.lua", "w")
 
-    center(2, "EARTH DEFENDERS",
-        colors.cyan)
+startup.write([[
+shell.run("earthdefenders")
+]])
 
-    center(4, "COMMAND CENTER",
-        colors.white)
+startup.close()
 
-    center(6, "GLOBAL MONITORING SYSTEM",
-        colors.lightBlue)
+print("")
+print("================================")
+print(" INSTALLATION COMPLETE!")
+print("================================")
+print("")
+print("Restarting in 5 seconds...")
 
-    center(9, "RANGER STATUS: 5 / 5",
-        colors.lime)
-
-    center(11, "THREAT LEVEL: LOW",
-        colors.green)
-
-    center(14, "CURRENT MISSION",
-        colors.yellow)
-
-    center(16, "AWAITING ASSIGNMENTS",
-        colors.white)
-end
-
-display()
+sleep(5)
+os.reboot()
