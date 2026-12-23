@@ -175,4 +175,79 @@ end
 
 Registry.initializePositions()
 
+
+function Registry.assignRandom(username)
+    if not username or username == "" then
+        return false, "Missing username"
+    end
+
+    local existing = Registry.findByUsername(username)
+
+    if existing then
+        return false, "Username already registered"
+    end
+
+    local data = DB.load(DATABASE)
+
+    if type(data) ~= "table"
+    or type(data.positions) ~= "table" then
+        return false, "Positions not initialized"
+    end
+
+    local available = {}
+
+    local order = {
+        "RED",
+        "BLUE",
+        "BLACK",
+        "YELLOW",
+        "PINK"
+    }
+
+    for _, designation in ipairs(order) do
+        local position = data.positions[designation]
+
+        if position and position.status == "VACANT" then
+            table.insert(available, designation)
+        end
+    end
+
+    if #available == 0 then
+        return false, "No vacant Ranger positions"
+    end
+
+    local seed = 0
+
+    for i = 1, #username do
+        seed = (seed * 31 + string.byte(username, i)) % 2147483647
+    end
+
+    math.randomseed(seed)
+
+    local selected = available[math.random(#available)]
+
+    local ok, message = Registry.register(
+        username,
+        selected,
+        "RANGER"
+    )
+
+    if not ok then
+        return false, message
+    end
+
+    data = DB.load(DATABASE)
+
+    data.positions[selected].status = "ACTIVE"
+    data.positions[selected].username = username
+
+    local saved = DB.save(DATABASE, data)
+
+    if not saved then
+        return false, "Position update failed"
+    end
+
+    return true, selected
+end
+
 return Registry
