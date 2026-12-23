@@ -2,7 +2,7 @@
 -- EARTH DEFENDERS DIAGNOSTIC INSTALLER
 
 local BASE_URL =
-"https://raw.githubusercontent.com/YOUR_USERNAME/earth-defenders/main/"
+"https://raw.githubusercontent.com/morgantello0/Earthsdefenders/main/
 
 local files = {
     "earthdefenders.lua"
