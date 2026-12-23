@@ -16,7 +16,14 @@ local VALID_DESIGNATIONS = {
 }
 
 local function loadRangers()
-    return DB.load(DATABASE) or {}
+    local data = DB.load(DATABASE)
+
+    if type(data) ~= "table"
+    or type(data.records) ~= "table" then
+        return {}
+    end
+
+    return data.records
 end
 
 function Registry.register(username, designation, permission)
