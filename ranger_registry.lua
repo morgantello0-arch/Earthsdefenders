@@ -242,9 +242,11 @@ function Registry.assignRandom(username)
     for _, designation in ipairs(order) do
         local position = data.positions[designation]
 
-        if position and position.status == "VACANT" then
-            table.insert(available, designation)
-        end
+       if position
+and position.status == "VACANT"
+and position.replacement_requires_approval ~= true then
+    table.insert(available, designation)
+end
     end
 
     if #available == 0 then
