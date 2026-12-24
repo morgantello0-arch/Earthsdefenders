@@ -9,10 +9,14 @@ local Network = {}
 
 Network.running = false
 Network.initialized = false
+
 Network.devices = {}
 
 Network.HEARTBEAT_TIMEOUT = 60000
 Network.CHECK_INTERVAL = 5
+
+Network.DISCOVERY_PROTOCOL = "EDCN_DISCOVERY_V1"
+Network.MAIN_PROTOCOL = "EDCN_MAIN_V1"
 
 Network.services = {
     configuration = false,
@@ -41,6 +45,7 @@ function Network.loadConfiguration()
     end
 
     Network.Config = config
+
     Network.services.configuration = true
 
     return true
@@ -117,11 +122,23 @@ function Network.registerDevice(computerID, information)
 
     information = information or {}
 
+    local existing = Network.devices[computerID]
+
     Network.devices[computerID] = {
         computer_id = computerID,
-        sender_name = information.sender_name or "UNKNOWN",
-        device_type = information.device_type or "UNKNOWN",
+
+        sender_name =
+            information.sender_name
+            or (existing and existing.sender_name)
+            or "UNKNOWN",
+
+        device_type =
+            information.device_type
+            or (existing and existing.device_type)
+            or "UNKNOWN",
+
         connection_status = "CONNECTED",
+
         last_communication = os.epoch("utc")
     }
 
@@ -138,7 +155,6 @@ function Network.getDevices()
     return Network.devices
 end
 
--- IMPORTANT: Lowercase compatibility alias.
 Network.getdevices = Network.getDevices
 
 --========================================================
@@ -184,10 +200,16 @@ function Network.disconnectDevice(computerID, reason)
     end
 
     device.connection_status = "DISCONNECTED"
-    device.disconnect_reason = reason or "Connection timeout"
+
+    device.disconnect_reason =
+        reason or "Connection timeout"
+
     device.disconnected_at = os.epoch("utc")
 
-    print("[NETWORK] Device disconnected: " .. tostring(computerID))
+    print(
+        "[NETWORK] Device disconnected: "
+        .. tostring(computerID)
+    )
 
     if Security and Security.getSession and Security.logout then
 
@@ -237,27 +259,53 @@ end
 -- PROCESS MESSAGE
 --========================================================
 
-function Network.processMessage(senderID, message)
+function Network.processMessage(senderID, message, protocol)
 
     if type(message) ~= "table" then
         return false
     end
 
+    -- Discovery request
+    if message.type == "DISCOVER_MAINFRAME" then
+
+        rednet.send(senderID, {
+            type = "MAINFRAME_DISCOVERY_RESPONSE",
+            network_id = Network.Config.NETWORK_ID,
+            mainframe_name = "EARTH_DEFENDERS_MAINFRAME",
+            mainframe_id = os.getComputerID()
+        }, Network.DISCOVERY_PROTOCOL)
+
+        return true
+    end
+
+    -- Validate network ID
     if message.network_id ~= Network.Config.NETWORK_ID then
         return false
     end
 
+    -- Device registration
     if message.type == "DEVICE_REGISTER" then
 
-        return Network.registerDevice(
-            senderID,
-            message.information
-        )
+        return Network.registerDevice(senderID, {
+            sender_name = message.sender_name,
+            device_type = message.device_type
+        })
 
+    -- Heartbeat
     elseif message.type == "DEVICE_HEARTBEAT" then
 
-        return Network.updateHeartbeat(senderID)
+        local updated = Network.updateHeartbeat(senderID)
 
+        if not updated then
+            return Network.registerDevice(senderID, {
+                sender_name = message.sender_name,
+                device_type = message.device_type
+            })
+        end
+
+        return true
+
+    -- Device disconnect
     elseif message.type == "DEVICE_DISCONNECT" then
 
         return Network.disconnectDevice(
@@ -270,7 +318,7 @@ function Network.processMessage(senderID, message)
 end
 
 --========================================================
--- BROADCAST STATUS
+-- BROADCAST MAINFRAME STATUS
 --========================================================
 
 function Network.broadcastStatus()
@@ -281,20 +329,22 @@ function Network.broadcastStatus()
 
     local message = {
         type = "MAINFRAME_STATUS",
+
         network_id = Network.Config.NETWORK_ID,
+
         mainframe_id = os.getComputerID(),
-        mainframe_name = os.getComputerLabel()
+
+        mainframe_name =
+            os.getComputerLabel()
             or "EARTH_DEFENDERS_MAINFRAME",
+
         timestamp = os.epoch("utc")
     }
 
-    local protocol = Network.Config.DISCOVERY_PROTOCOL
-
-    if protocol then
-        rednet.broadcast(message, protocol)
-    else
-        rednet.broadcast(message)
-    end
+    rednet.broadcast(
+        message,
+        Network.DISCOVERY_PROTOCOL
+    )
 
     return true
 end
@@ -324,13 +374,15 @@ function Network.start()
 
     while Network.running do
 
-        local event, parameter1, parameter2 = os.pullEvent()
+        local event, parameter1, parameter2, parameter3 =
+            os.pullEvent()
 
         if event == "rednet_message" then
 
             Network.processMessage(
                 parameter1,
-                parameter2
+                parameter2,
+                parameter3
             )
 
         elseif event == "timer" and parameter1 == timer then
@@ -360,17 +412,24 @@ end
 --========================================================
 
 function Network.stop()
+
     Network.running = false
+
     return true
 end
 
 --========================================================
--- GETTERS
+-- GET HEARTBEAT TIMEOUT
 --========================================================
 
 function Network.getHeartbeatTimeout()
+
     return Network.HEARTBEAT_TIMEOUT
 end
+
+--========================================================
+-- GET NETWORK STATUS
+--========================================================
 
 function Network.getStatus()
 
