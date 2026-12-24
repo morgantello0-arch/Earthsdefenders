@@ -1,39 +1,33 @@
-
 --========================================================
 -- EARTH DEFENDERS
--- File: facility_startup.lua
--- Automatic Facility Registration
+-- FACILITY STARTUP
 --========================================================
 
-local DEVICE_NAME = os.getComputerLabel()
-    or ("FACILITY_" .. os.getComputerID())
-
-local DEVICE_TYPE = "FACILITY"
+local Config = dofile("network_config.lua")
 
 local DISCOVERY_PROTOCOL = "EDCN_DISCOVERY_V1"
 local MAIN_PROTOCOL = "EDCN_MAIN_V1"
 
-local Config = dofile("network_config.lua")
-
 local mainframeID = nil
-local networkID = nil
-local running = true
+local networkID = Config.NETWORK_ID
+
+local function log(message)
+    print("[FACILITY] " .. message)
+end
 
 --========================================================
 -- OPEN NETWORK
 --========================================================
 
-local ok, result = pcall(Config.openWiredNetwork)
+log("Opening network...")
 
-if not ok or result == false then
-    error("Could not open network: " .. tostring(result))
-end
+Config.openWiredNetwork()
 
 if not rednet.isOpen() then
-    error("No modem connection available")
+    error("No modem available. Check wired modem connection.")
 end
 
-print("[FACILITY] Network connected")
+log("Network opened.")
 
 --========================================================
 -- DISCOVER MAINFRAME
@@ -41,37 +35,33 @@ print("[FACILITY] Network connected")
 
 local function discoverMainframe()
 
-    while running do
+    for attempt = 1, 5 do
 
-        print("[FACILITY] Searching for mainframe...")
+        log("Searching for mainframe...")
+        log("Attempt " .. attempt .. " of 5")
 
         rednet.broadcast({
             type = "DISCOVER_MAINFRAME",
-            sender_name = DEVICE_NAME,
-            device_type = DEVICE_TYPE
+            network_id = networkID
         }, DISCOVERY_PROTOCOL)
 
-        local senderID, response = rednet.receive(
-            DISCOVERY_PROTOCOL,
-            5
-        )
+        local senderID, message =
+            rednet.receive(DISCOVERY_PROTOCOL, 5)
 
-        if senderID and type(response) == "table" then
+        if senderID and type(message) == "table" then
 
-            if response.type == "MAINFRAME_DISCOVERY_RESPONSE"
-                and response.network_id then
+            if message.type == "MAINFRAME_DISCOVERY_RESPONSE" then
 
                 mainframeID = senderID
-                networkID = response.network_id
 
-                print("[FACILITY] Mainframe found")
-                print("[FACILITY] ID: " .. tostring(mainframeID))
+                log("Mainframe discovered!")
+                log("Mainframe ID: " .. senderID)
 
                 return true
             end
         end
 
-        sleep(2)
+        log("No response received.")
     end
 
     return false
@@ -81,67 +71,163 @@ end
 -- REGISTER FACILITY
 --========================================================
 
-local function registerFacility()
-
-    if not mainframeID or not networkID then
-        return false
-    end
-
-    local sent = rednet.send(mainframeID, {
-        type = "DEVICE_REGISTER",
-        network_id = networkID,
-        sender_name = DEVICE_NAME,
-        device_type = DEVICE_TYPE
-    }, MAIN_PROTOCOL)
-
-    if sent then
-        print("[FACILITY] Registration message sent")
-    else
-        print("[FACILITY] Registration message failed")
-    end
-
-    return sent
+if not discoverMainframe() then
+    error(
+        "Mainframe discovery failed. " ..
+        "Check that the mainframe is running."
+    )
 end
+
+local computerID = os.getComputerID()
+local computerLabel = os.getComputerLabel()
+
+if not computerLabel or computerLabel == "" then
+    computerLabel = "FACILITY_" .. computerID
+end
+
+log("Registering facility...")
+
+rednet.send(mainframeID, {
+    type = "DEVICE_REGISTER",
+    network_id = networkID,
+    computer_id = computerID,
+    sender_name = computerLabel,
+    device_type = "FACILITY"
+}, MAIN_PROTOCOL)
+
+log("Registration message sent.")
 
 --========================================================
 -- HEARTBEAT
 --========================================================
 
-local function sendHeartbeat()
+log("Facility network active.")
 
-    while running do
+while true do
 
-        rednet.send(mainframeID, {
-            type = "DEVICE_HEARTBEAT",
-            network_id = networkID,
-            sender_name = DEVICE_NAME,
-            device_type = DEVICE_TYPE
-        }, MAIN_PROTOCOL)
+    rednet.send(mainframeID, {
+        type = "HEARTBEAT",
+        network_id = networkID,
+        computer_id = computerID,
+        sender_name = computerLabel,
+        device_type = "FACILITY"
+    }, MAIN_PROTOCOL)
 
-        sleep(20)
-    end
+    sleep(20)
+end--========================================================
+-- EARTH DEFENDERS
+-- FACILITY STARTUP
+--========================================================
+
+local Config = dofile("network_config.lua")
+
+local DISCOVERY_PROTOCOL = "EDCN_DISCOVERY_V1"
+local MAIN_PROTOCOL = "EDCN_MAIN_V1"
+
+local mainframeID = nil
+local networkID = Config.NETWORK_ID
+
+local function log(message)
+    print("[FACILITY] " .. message)
 end
 
 --========================================================
--- START
+-- OPEN NETWORK
 --========================================================
 
-if discoverMainframe() then
+log("Opening network...")
 
-    if registerFacility() then
+Config.openWiredNetwork()
 
-        print("[FACILITY] Successfully registered")
+if not rednet.isOpen() then
+    error("No modem available. Check wired modem connection.")
+end
 
-        sendHeartbeat()
+log("Network opened.")
 
-    else
+--========================================================
+-- DISCOVER MAINFRAME
+--========================================================
 
-        print("[FACILITY] Registration failed")
+local function discoverMainframe()
 
+    for attempt = 1, 5 do
+
+        log("Searching for mainframe...")
+        log("Attempt " .. attempt .. " of 5")
+
+        rednet.broadcast({
+            type = "DISCOVER_MAINFRAME",
+            network_id = networkID
+        }, DISCOVERY_PROTOCOL)
+
+        local senderID, message =
+            rednet.receive(DISCOVERY_PROTOCOL, 5)
+
+        if senderID and type(message) == "table" then
+
+            if message.type == "MAINFRAME_DISCOVERY_RESPONSE" then
+
+                mainframeID = senderID
+
+                log("Mainframe discovered!")
+                log("Mainframe ID: " .. senderID)
+
+                return true
+            end
+        end
+
+        log("No response received.")
     end
 
-else
+    return false
+end
 
-    print("[FACILITY] Mainframe not found")
+--========================================================
+-- REGISTER FACILITY
+--========================================================
 
+if not discoverMainframe() then
+    error(
+        "Mainframe discovery failed. " ..
+        "Check that the mainframe is running."
+    )
+end
+
+local computerID = os.getComputerID()
+local computerLabel = os.getComputerLabel()
+
+if not computerLabel or computerLabel == "" then
+    computerLabel = "FACILITY_" .. computerID
+end
+
+log("Registering facility...")
+
+rednet.send(mainframeID, {
+    type = "DEVICE_REGISTER",
+    network_id = networkID,
+    computer_id = computerID,
+    sender_name = computerLabel,
+    device_type = "FACILITY"
+}, MAIN_PROTOCOL)
+
+log("Registration message sent.")
+
+--========================================================
+-- HEARTBEAT
+--========================================================
+
+log("Facility network active.")
+
+while true do
+
+    rednet.send(mainframeID, {
+        type = "HEARTBEAT",
+        network_id = networkID,
+        computer_id = computerID,
+        sender_name = computerLabel,
+        device_type = "FACILITY"
+    }, MAIN_PROTOCOL)
+
+    sleep(20)
 end
