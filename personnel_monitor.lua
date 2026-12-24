@@ -288,19 +288,177 @@ end
 
 -- SEARCH
 
+
+-- SEARCH SYSTEM WITH ON-SCREEN KEYBOARD
+
+local searchText = ""
+local searchMode = "username"
+local searchResults = {}
+local selectedProfile = nil
+local searchPage = 1
+
+local function addSearchCharacter(character)
+    searchText = searchText .. character
+    draw()
+end
+
+local function deleteSearchCharacter()
+    searchText = searchText:sub(1, -2)
+    draw()
+end
+
+local function clearSearch()
+    searchText = ""
+    draw()
+end
+
+local function performSearch()
+    searchResults = {}
+    selectedProfile = nil
+
+    if searchText == "" then
+        return
+    end
+
+    local data, err
+
+    if searchMode == "username" then
+        data, err = Personnel.getProfile(
+            USERNAME,
+            searchText,
+            "username"
+        )
+
+        if data then
+            searchResults[1] = data
+        end
+    else
+        data, err = Personnel.getProfile(
+            USERNAME,
+            searchText,
+            "designation"
+        )
+
+        if data then
+            searchResults[1] = data
+        end
+    end
+
+    if #searchResults == 0 then
+        print("No personnel profile found.")
+        print("Press ENTER to continue.")
+        read()
+    end
+end
+
+local function drawKeyboard()
+    local keyboard = {
+        {"Q","W","E","R","T","Y","U","I","O","P"},
+        {"A","S","D","F","G","H","J","K","L"},
+        {"Z","X","C","V","B","N","M"}
+    }
+
+    local keyWidth = math.max(2, math.floor(width / 11))
+    local startY = math.max(11, math.floor(height / 2))
+
+    for row, keys in ipairs(keyboard) do
+        local totalWidth = #keys * keyWidth
+        local startX = math.max(1, math.floor((width - totalWidth) / 2))
+
+        for column, character in ipairs(keys) do
+            local x = startX + (column - 1) * keyWidth
+            local y = startY + (row - 1) * 2
+
+            button(
+                x,
+                y,
+                keyWidth - 1,
+                character,
+                "KEY_" .. character,
+                colors.blue
+            )
+        end
+    end
+
+    local actionY = startY + 7
+
+    button(2, actionY, 7, "SPACE", "KEY_SPACE", colors.gray)
+    button(10, actionY, 7, "DELETE", "KEY_DELETE", colors.orange)
+    button(18, actionY, 7, "CLEAR", "KEY_CLEAR", colors.red)
+
+    button(
+        math.max(1, width - 10),
+        actionY,
+        9,
+        "SEARCH",
+        "KEY_SEARCH",
+        colors.green
+    )
+end
+
 local function drawSearch()
     header("PERSONNEL SEARCH")
 
-    center(6, "SEARCH PERSONNEL", colors.white)
-    center(8, "Use terminal to enter a username.", colors.cyan)
+    center(5, "SEARCH FIELD", colors.cyan)
+    center(7, "QUERY: " .. searchText, colors.white)
 
-    button(
-        2,
-        math.floor(height / 2),
-        math.min(width - 2, 30),
-        "OPEN SEARCH",
-        "TERMINAL_SEARCH"
-    )
+    button(2, 9, 16, "USERNAME", "MODE_USERNAME")
+    button(20, 9, 17, "DESIGNATION", "MODE_DESIGNATION")
+
+    drawKeyboard()
+
+    backButton()
+end
+
+local function drawSearchResults()
+    header("SEARCH RESULTS")
+
+    if #searchResults == 0 then
+        center(8, "NO RESULTS FOUND", colors.orange)
+        backButton()
+        return
+    end
+
+    for i, profile in ipairs(searchResults) do
+        local y = 7 + (i - 1) * 3
+
+        button(
+            3,
+            y,
+            width - 5,
+            profile.username,
+            "PROFILE_" .. i,
+            colors.green
+        )
+    end
+
+    backButton()
+end
+
+local function drawProfile()
+    header("PERSONNEL PROFILE")
+
+    if not selectedProfile then
+        center(8, "PROFILE UNAVAILABLE", colors.red)
+        backButton()
+        return
+    end
+
+    center(6, "USERNAME: " .. selectedProfile.username, colors.white)
+    center(8, "DESIGNATION: " ..
+        tostring(selectedProfile.current_designation), colors.cyan)
+
+    center(10, "STATUS: " ..
+        tostring(selectedProfile.current_status), colors.lime)
+
+    center(12, "PERMISSION: " ..
+        tostring(selectedProfile.permission), colors.white)
+
+    center(14, "COMMUNICATOR: " ..
+        tostring(selectedProfile.communicator_access), colors.cyan)
+
+    center(17, "RECORDS: " ..
+        tostring(#selectedProfile.records), colors.white)
 
     backButton()
 end
