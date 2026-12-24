@@ -12,17 +12,20 @@ local width, height
 local page = "HOME"
 local buttons = {}
 
+local searchText = ""
+local searchMode = "username"
+local searchResults = {}
+local selectedProfile = nil
+local capsLock = true
+
 -- AUTOMATIC MONITOR DETECTION
 
 local function findMonitor()
-    local names = peripheral.getNames()
-
-    for _, name in ipairs(names) do
+    for _, name in ipairs(peripheral.getNames()) do
         if peripheral.getType(name) == "monitor" then
             return peripheral.wrap(name), name
         end
     end
-
     return nil, nil
 end
 
@@ -35,7 +38,6 @@ local function connectMonitor()
 
     monitor.setTextScale(0.5)
     width, height = monitor.getSize()
-
     monitor.setBackgroundColor(colors.black)
     monitor.setTextColor(colors.white)
 end
@@ -51,24 +53,20 @@ local function clear()
     monitor.setCursorPos(1, 1)
 end
 
-local function center(y, text, color)
-    text = tostring(text)
+local function center(y, value, color)
+    local text = tostring(value)
 
-    if y < 1 or y > height then
-        return
-    end
+    if y < 1 or y > height then return end
 
     monitor.setTextColor(color or colors.white)
 
     local x = math.max(1, math.floor((width - #text) / 2) + 1)
-
     monitor.setCursorPos(x, y)
     monitor.write(text:sub(1, width))
 end
 
 local function header(title)
     clear()
-
     monitor.setBackgroundColor(colors.blue)
     monitor.setTextColor(colors.white)
 
@@ -79,31 +77,27 @@ local function header(title)
 
     center(1, "POWER RANGERS COMMAND CENTER", colors.white)
     monitor.setBackgroundColor(colors.black)
-
     center(3, title, colors.cyan)
 end
 
 -- BUTTON SYSTEM
 
 local function button(x, y, w, label, action, color)
-    if y < 1 or y > height then
-        return
-    end
+    if y < 1 or y > height or w < 1 then return end
 
-    if w < 1 then
-        return
-    end
+    x = math.max(1, x)
+    w = math.min(w, width - x + 1)
+
+    if w < 1 then return end
 
     label = tostring(label):sub(1, w)
 
     monitor.setBackgroundColor(color or colors.blue)
     monitor.setTextColor(colors.white)
-
     monitor.setCursorPos(x, y)
     monitor.write(string.rep(" ", w))
 
     local textX = x + math.max(0, math.floor((w - #label) / 2))
-
     monitor.setCursorPos(textX, y)
     monitor.write(label)
 
@@ -119,17 +113,11 @@ local function button(x, y, w, label, action, color)
 end
 
 local function backButton()
-    button(
-        2,
-        height - 1,
-        math.min(12, width - 2),
-        "< BACK",
-        "HOME",
-        colors.gray
-    )
+    button(2, height - 1, math.min(12, width - 2),
+        "< BACK", "HOME", colors.gray)
 end
 
--- DASHBOARD
+-- HOME DASHBOARD
 
 local function drawHome()
     header("PERSONNEL MANAGEMENT")
@@ -143,7 +131,6 @@ local function drawHome()
     end
 
     center(5, "USER: " .. USERNAME, colors.lime)
-
     center(7, "ACTIVE RANGERS: " .. data.active_count, colors.lime)
     center(8, "VACANT POSITIONS: " .. data.vacant_count, colors.orange)
     center(9, "ELIGIBLE: " .. data.eligible_count, colors.cyan)
@@ -153,12 +140,12 @@ local function drawHome()
     local right = left + buttonWidth + 2
 
     local rows = {
-        { "RANGER ROSTER", "ROSTER" },
-        { "VACANCIES", "VACANCIES" },
-        { "CANDIDATES", "CANDIDATES" },
-        { "PERSONNEL SEARCH", "SEARCH" },
-        { "PERSONNEL HISTORY", "HISTORY" },
-        { "REFRESH", "HOME" }
+        {"RANGER ROSTER", "ROSTER"},
+        {"VACANCIES", "VACANCIES"},
+        {"CANDIDATES", "CANDIDATES"},
+        {"PERSONNEL SEARCH", "SEARCH"},
+        {"PERSONNEL HISTORY", "HISTORY"},
+        {"REFRESH", "HOME"}
     }
 
     local startY = math.max(11, math.floor(height / 2) - 3)
@@ -166,19 +153,12 @@ local function drawHome()
     for i, item in ipairs(rows) do
         local column = (i - 1) % 2
         local row = math.floor((i - 1) / 2)
-
         local x = column == 0 and left or right
         local y = startY + row * 2
 
         if x + buttonWidth - 1 <= width then
-            button(
-                x,
-                y,
-                buttonWidth,
-                item[1],
-                item[2],
-                item[2] == "HOME" and colors.green or colors.blue
-            )
+            button(x, y, buttonWidth, item[1], item[2],
+                item[2] == "HOME" and colors.green or colors.blue)
         end
     end
 
@@ -201,9 +181,7 @@ local function drawRoster()
     local y = 6
 
     for _, position in ipairs(roster) do
-        if y >= height - 2 then
-            break
-        end
+        if y >= height - 2 then break end
 
         monitor.setCursorPos(2, y)
         monitor.setTextColor(colors.cyan)
@@ -243,11 +221,7 @@ local function drawVacancies()
     else
         for i, position in ipairs(vacancies) do
             local y = 5 + i * 2
-
-            if y >= height - 2 then
-                break
-            end
-
+            if y >= height - 2 then break end
             center(y, position.designation .. " - VACANT", colors.orange)
         end
     end
@@ -260,8 +234,7 @@ end
 local function drawCandidates()
     header("ELIGIBLE CANDIDATES")
 
-    local candidates, err =
-        Personnel.getEligibleCandidates(USERNAME)
+    local candidates, err = Personnel.getEligibleCandidates(USERNAME)
 
     if not candidates then
         center(7, tostring(err), colors.red)
@@ -274,11 +247,7 @@ local function drawCandidates()
     else
         for i, candidate in ipairs(candidates) do
             local y = 5 + i * 2
-
-            if y >= height - 2 then
-                break
-            end
-
+            if y >= height - 2 then break end
             center(y, candidate.username, colors.lime)
         end
     end
@@ -286,70 +255,32 @@ local function drawCandidates()
     backButton()
 end
 
--- SEARCH
-
-
--- SEARCH SYSTEM WITH ON-SCREEN KEYBOARD
-
-local searchText = ""
-local searchMode = "username"
-local searchResults = {}
-local selectedProfile = nil
-local searchPage = 1
-
-local function addSearchCharacter(character)
-    searchText = searchText .. character
-    draw()
-end
-
-local function deleteSearchCharacter()
-    searchText = searchText:sub(1, -2)
-    draw()
-end
-
-local function clearSearch()
-    searchText = ""
-    draw()
-end
+-- SEARCH SYSTEM
 
 local function performSearch()
     searchResults = {}
     selectedProfile = nil
 
-    if searchText == "" then
-        return
-    end
+    if searchText == "" then return end
 
     local data, err
 
     if searchMode == "username" then
         data, err = Personnel.getProfile(
-            USERNAME,
-            searchText,
-            "username"
+            USERNAME, searchText, "username"
         )
-
-        if data then
-            searchResults[1] = data
-        end
     else
         data, err = Personnel.getProfile(
-            USERNAME,
-            searchText,
-            "designation"
+            USERNAME, searchText, "designation"
         )
-
-        if data then
-            searchResults[1] = data
-        end
     end
 
-    if #searchResults == 0 then
-        print("No personnel profile found.")
-        print("Press ENTER to continue.")
-        read()
+    if data then
+        searchResults[1] = data
     end
 end
+
+-- ON-SCREEN KEYBOARD
 
 local function drawKeyboard()
     local keyboard = {
@@ -366,22 +297,26 @@ local function drawKeyboard()
         local totalWidth = #keys * keyWidth
         local startX = math.max(1, math.floor((width - totalWidth) / 2))
 
-        for column, character in ipairs(keys) do
+        for column, original in ipairs(keys) do
             local x = startX + (column - 1) * keyWidth
             local y = startY + (row - 1) * 2
 
+            local character = original
+
+            if row > 1 and not capsLock then
+                character = string.lower(original)
+            end
+
             button(
-                x,
-                y,
-                keyWidth - 1,
+                x, y, keyWidth - 1,
                 character,
-                "KEY_" .. character,
+                "KEY_" .. original,
                 colors.blue
             )
         end
     end
 
-    local actionY = startY + 9
+    local actionY = startY + 8
 
     button(2, actionY, 7, "SPACE", "KEY_SPACE", colors.gray)
     button(10, actionY, 7, "DELETE", "KEY_DELETE", colors.orange)
@@ -395,6 +330,15 @@ local function drawKeyboard()
         "KEY_SEARCH",
         colors.green
     )
+
+    button(
+        2,
+        actionY + 1,
+        12,
+        capsLock and "CAPS: ON" or "CAPS: OFF",
+        "KEY_CAPS",
+        capsLock and colors.purple or colors.gray
+    )
 end
 
 local function drawSearch()
@@ -403,13 +347,17 @@ local function drawSearch()
     center(5, "SEARCH FIELD", colors.cyan)
     center(7, "QUERY: " .. searchText, colors.white)
 
-    button(2, 9, 16, "USERNAME", "MODE_USERNAME")
-    button(20, 9, 17, "DESIGNATION", "MODE_DESIGNATION")
+    button(2, 9, 16, "USERNAME", "MODE_USERNAME",
+        searchMode == "username" and colors.green or colors.blue)
+
+    button(20, 9, 17, "DESIGNATION", "MODE_DESIGNATION",
+        searchMode == "designation" and colors.green or colors.blue)
 
     drawKeyboard()
-
     backButton()
 end
+
+-- SEARCH RESULTS
 
 local function drawSearchResults()
     header("SEARCH RESULTS")
@@ -423,18 +371,14 @@ local function drawSearchResults()
     for i, profile in ipairs(searchResults) do
         local y = 7 + (i - 1) * 3
 
-        button(
-            3,
-            y,
-            width - 5,
-            profile.username,
-            "PROFILE_" .. i,
-            colors.green
-        )
+        button(3, y, width - 5, profile.username,
+            "PROFILE_" .. i, colors.green)
     end
 
     backButton()
 end
+
+-- PERSONNEL PROFILE
 
 local function drawProfile()
     header("PERSONNEL PROFILE")
@@ -464,7 +408,7 @@ local function drawProfile()
     backButton()
 end
 
--- HISTORY
+-- PERSONNEL HISTORY
 
 local function drawHistory()
     header("PERSONNEL HISTORY")
@@ -483,9 +427,7 @@ local function drawHistory()
         local y = 5
 
         for i = #history, math.max(1, #history - 5), -1 do
-            if y >= height - 2 then
-                break
-            end
+            if y >= height - 2 then break end
 
             local entry = history[i]
 
@@ -500,7 +442,6 @@ local function drawHistory()
 end
 
 -- SCREEN ROUTER
-
 
 local function draw()
     buttons = {}
@@ -524,9 +465,7 @@ local function draw()
     end
 end
 
-
 -- TOUCH HANDLING
-
 
 local function handleClick(x, y)
     for _, b in ipairs(buttons) do
@@ -547,6 +486,7 @@ local function handleClick(x, y)
             elseif action == "SEARCH" then
                 searchText = ""
                 searchMode = "username"
+                capsLock = true
                 page = "SEARCH"
 
             elseif action == "MODE_USERNAME" then
@@ -554,6 +494,9 @@ local function handleClick(x, y)
 
             elseif action == "MODE_DESIGNATION" then
                 searchMode = "designation"
+
+            elseif action == "KEY_CAPS" then
+                capsLock = not capsLock
 
             elseif action == "KEY_SPACE" then
                 searchText = searchText .. " "
@@ -569,15 +512,20 @@ local function handleClick(x, y)
                 page = "SEARCH_RESULTS"
 
             elseif action:sub(1, 4) == "KEY_" then
-                searchText = searchText .. action:sub(5)
+                local key = action:sub(5)
+
+                if key:match("^%d$") then
+                    searchText = searchText .. key
+                elseif capsLock then
+                    searchText = searchText .. key
+                else
+                    searchText = searchText .. string.lower(key)
+                end
 
             elseif action:sub(1, 8) == "PROFILE_" then
                 local index = tonumber(action:sub(9))
                 selectedProfile = searchResults[index]
                 page = "PROFILE"
-
-            else
-                page = "HOME"
             end
 
             draw()
@@ -585,7 +533,6 @@ local function handleClick(x, y)
         end
     end
 end
-
 
 -- MAIN LOOP
 
