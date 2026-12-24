@@ -291,6 +291,9 @@ end
 
 -- SEARCH SYSTEM WITH ON-SCREEN KEYBOARD
 
+
+-- SEARCH SYSTEM WITH ON-SCREEN KEYBOARD
+
 local searchText = ""
 local searchMode = "username"
 local searchResults = {}
@@ -500,6 +503,7 @@ end
 
 -- SCREEN ROUTER
 
+
 local function draw()
     buttons = {}
 
@@ -513,40 +517,69 @@ local function draw()
         drawCandidates()
     elseif page == "SEARCH" then
         drawSearch()
+    elseif page == "SEARCH_RESULTS" then
+        drawSearchResults()
+    elseif page == "PROFILE" then
+        drawProfile()
     elseif page == "HISTORY" then
         drawHistory()
     end
 end
 
+
 -- TOUCH HANDLING
+
 
 local function handleClick(x, y)
     for _, b in ipairs(buttons) do
         if x >= b.x1 and x <= b.x2
         and y >= b.y1 and y <= b.y2 then
 
-            if b.action == "TERMINAL_SEARCH" then
-                print("Enter Minecraft username:")
-                local query = read()
+            local action = b.action
 
-                local profile, err =
-                    Personnel.getProfile(USERNAME, query, "username")
+            if action == "HOME" then
+                page = "HOME"
 
-                if profile then
-                    print("PROFILE FOUND")
-                    print("Username: " .. profile.username)
-                    print("Designation: " .. tostring(profile.current_designation))
-                    print("Status: " .. tostring(profile.current_status))
-                    print("Permission: " .. tostring(profile.permission))
-                else
-                    print("Search failed: " .. tostring(err))
-                end
+            elseif action == "ROSTER"
+            or action == "VACANCIES"
+            or action == "CANDIDATES"
+            or action == "HISTORY" then
+                page = action
 
-                print("Press ENTER to continue.")
-                read()
+            elseif action == "SEARCH" then
+                searchText = ""
+                searchMode = "username"
+                page = "SEARCH"
+
+            elseif action == "MODE_USERNAME" then
+                searchMode = "username"
+
+            elseif action == "MODE_DESIGNATION" then
+                searchMode = "designation"
+
+            elseif action == "KEY_SPACE" then
+                searchText = searchText .. " "
+
+            elseif action == "KEY_DELETE" then
+                searchText = searchText:sub(1, -2)
+
+            elseif action == "KEY_CLEAR" then
+                searchText = ""
+
+            elseif action == "KEY_SEARCH" then
+                performSearch()
+                page = "SEARCH_RESULTS"
+
+            elseif action:sub(1, 4) == "KEY_" then
+                searchText = searchText .. action:sub(5)
+
+            elseif action:sub(1, 8) == "PROFILE_" then
+                local index = tonumber(action:sub(9))
+                selectedProfile = searchResults[index]
+                page = "PROFILE"
 
             else
-                page = b.action
+                page = "HOME"
             end
 
             draw()
@@ -554,6 +587,7 @@ local function handleClick(x, y)
         end
     end
 end
+
 
 -- MAIN LOOP
 
