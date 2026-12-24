@@ -26,6 +26,7 @@ Network.services = {
 --========================================================
 
 function Network.loadConfiguration()
+
     local ok, config = pcall(dofile, "network_config.lua")
 
     if not ok then
@@ -51,6 +52,7 @@ end
 --========================================================
 
 function Network.openNetwork()
+
     local ok, result = pcall(
         Network.Config.openWiredNetwork
     )
@@ -80,6 +82,7 @@ end
 --========================================================
 
 function Network.initialize()
+
     if Network.initialized then
         return true
     end
@@ -110,6 +113,7 @@ end
 --========================================================
 
 function Network.registerDevice(computerID, information)
+
     if type(computerID) ~= "number" then
         return false, "Invalid computer ID"
     end
@@ -136,10 +140,27 @@ function Network.registerDevice(computerID, information)
 end
 
 --========================================================
+-- GET DEVICES
+--========================================================
+
+function Network.getDevices()
+    return Network.devices
+end
+
+--========================================================
+-- GET DEVICE
+--========================================================
+
+function Network.getDevice(computerID)
+    return Network.devices[computerID]
+end
+
+--========================================================
 -- HEARTBEAT
 --========================================================
 
 function Network.updateHeartbeat(computerID)
+
     local device = Network.devices[computerID]
 
     if not device then
@@ -157,6 +178,7 @@ end
 --========================================================
 
 function Network.disconnectDevice(computerID, reason)
+
     local device = Network.devices[computerID]
 
     if not device then
@@ -196,23 +218,27 @@ function Network.disconnectDevice(computerID, reason)
 end
 
 --========================================================
--- DISCONNECTED DEVICE CHECK
+-- CHECK DISCONNECTED DEVICES
 --========================================================
 
 function Network.checkDisconnected()
+
     local currentTime = os.epoch("utc")
 
     for computerID, device in pairs(Network.devices) do
+
         if device.connection_status == "CONNECTED" then
 
             local elapsed =
                 currentTime - device.last_communication
 
             if elapsed > Network.HEARTBEAT_TIMEOUT then
+
                 Network.disconnectDevice(
                     computerID,
                     "Heartbeat timeout"
                 )
+
             end
         end
     end
@@ -225,6 +251,7 @@ end
 --========================================================
 
 function Network.processMessage(senderID, message)
+
     if type(message) ~= "table" then
         return false
     end
@@ -260,6 +287,7 @@ end
 --========================================================
 
 function Network.broadcastStatus()
+
     if not Network.initialized then
         return false
     end
@@ -278,14 +306,11 @@ function Network.broadcastStatus()
         timestamp = os.epoch("utc")
     }
 
-    local discoveryProtocol =
+    local protocol =
         Network.Config.DISCOVERY_PROTOCOL
 
-    if discoveryProtocol then
-        rednet.broadcast(
-            message,
-            discoveryProtocol
-        )
+    if protocol then
+        rednet.broadcast(message, protocol)
     else
         rednet.broadcast(message)
     end
@@ -298,6 +323,7 @@ end
 --========================================================
 
 function Network.start()
+
     local success, message = Network.initialize()
 
     if not success then
@@ -359,14 +385,19 @@ function Network.stop()
 end
 
 --========================================================
--- INFORMATION
+-- HEARTBEAT TIMEOUT
 --========================================================
 
 function Network.getHeartbeatTimeout()
     return Network.HEARTBEAT_TIMEOUT
 end
 
+--========================================================
+-- NETWORK STATUS
+--========================================================
+
 function Network.getStatus()
+
     return {
         initialized = Network.initialized,
         running = Network.running,
