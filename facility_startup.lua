@@ -2,7 +2,7 @@
 --========================================================
 -- EARTH DEFENDERS
 -- File: facility_startup.lua
--- Automatic Facility Network Registration
+-- Automatic Facility Registration
 --========================================================
 
 local DEVICE_NAME = os.getComputerLabel()
@@ -13,26 +13,27 @@ local DEVICE_TYPE = "FACILITY"
 local DISCOVERY_PROTOCOL = "EDCN_DISCOVERY_V1"
 local MAIN_PROTOCOL = "EDCN_MAIN_V1"
 
-local running = true
+local Config = dofile("network_config.lua")
+
+local mainframeID = nil
 local networkID = nil
+local running = true
 
 --========================================================
 -- OPEN NETWORK
 --========================================================
 
-local Config = dofile("network_config.lua")
+local ok, result = pcall(Config.openWiredNetwork)
 
-local success, message = pcall(Config.openWiredNetwork)
-
-if not success then
-    error("NETWORK ERROR: " .. tostring(message))
+if not ok or result == false then
+    error("Could not open network: " .. tostring(result))
 end
 
 if not rednet.isOpen() then
-    error("NETWORK ERROR: No modem connection")
+    error("No modem connection available")
 end
 
-print("[FACILITY] Network modem connected")
+print("[FACILITY] Network connected")
 
 --========================================================
 -- DISCOVER MAINFRAME
@@ -46,7 +47,6 @@ local function discoverMainframe()
 
         rednet.broadcast({
             type = "DISCOVER_MAINFRAME",
-            computer_id = os.getComputerID(),
             sender_name = DEVICE_NAME,
             device_type = DEVICE_TYPE
         }, DISCOVERY_PROTOCOL)
@@ -61,10 +61,11 @@ local function discoverMainframe()
             if response.type == "MAINFRAME_DISCOVERY_RESPONSE"
                 and response.network_id then
 
+                mainframeID = senderID
                 networkID = response.network_id
 
-                print("[FACILITY] Mainframe discovered")
-                print("[FACILITY] Mainframe ID: " .. senderID)
+                print("[FACILITY] Mainframe found")
+                print("[FACILITY] ID: " .. tostring(mainframeID))
 
                 return true
             end
@@ -82,27 +83,24 @@ end
 
 local function registerFacility()
 
-    if not networkID then
+    if not mainframeID or not networkID then
         return false
     end
 
-    rednet.send(
-        os.getComputerID(),
-        {},
-        MAIN_PROTOCOL
-    )
-
-    -- Send registration to the discovered mainframe.
-    local mainframeID = nil
-
-    rednet.broadcast({
+    local sent = rednet.send(mainframeID, {
         type = "DEVICE_REGISTER",
         network_id = networkID,
         sender_name = DEVICE_NAME,
         device_type = DEVICE_TYPE
     }, MAIN_PROTOCOL)
 
-    return true
+    if sent then
+        print("[FACILITY] Registration message sent")
+    else
+        print("[FACILITY] Registration message failed")
+    end
+
+    return sent
 end
 
 --========================================================
@@ -113,7 +111,7 @@ local function sendHeartbeat()
 
     while running do
 
-        rednet.broadcast({
+        rednet.send(mainframeID, {
             type = "DEVICE_HEARTBEAT",
             network_id = networkID,
             sender_name = DEVICE_NAME,
@@ -125,20 +123,25 @@ local function sendHeartbeat()
 end
 
 --========================================================
--- STARTUP
+-- START
 --========================================================
 
 if discoverMainframe() then
 
-    print("[FACILITY] Registering with Earth Defenders...")
+    if registerFacility() then
 
-    registerFacility()
+        print("[FACILITY] Successfully registered")
 
-    print("[FACILITY] Registration message sent")
+        sendHeartbeat()
 
-    sendHeartbeat()
+    else
+
+        print("[FACILITY] Registration failed")
+
+    end
 
 else
 
-    print("[FACILITY] Mainframe discovery failed")
+    print("[FACILITY] Mainframe not found")
+
 end
