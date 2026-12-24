@@ -1,8 +1,8 @@
-
 --========================================================
 -- EARTH DEFENDERS COMMAND NETWORK
 -- File: network.lua
 -- Purpose: Mainframe network controller
+-- Version: 1.1
 --========================================================
 
 local Config = dofile("network_config.lua")
@@ -17,6 +17,9 @@ Network.handlers = {}
 
 local DISCOVERY_PROTOCOL = Config.DISCOVERY_PROTOCOL
 local MAIN_PROTOCOL = Config.MAIN_PROTOCOL
+
+local HEARTBEAT_TIMEOUT = 60000 -- 60 seconds
+local CHECK_INTERVAL = 5
 
 --========================================================
 -- INTERNAL UTILITIES
@@ -49,6 +52,89 @@ local function send(target, message)
     else
         rednet.broadcast(message, MAIN_PROTOCOL)
     end
+end
+
+--========================================================
+-- DISCONNECT MANAGEMENT
+--========================================================
+
+local function disconnectDevice(computerID, reason)
+    local device = Network.devices[computerID]
+
+    if not device then
+        return false
+    end
+
+    if device.connection_status == "DISCONNECTED" then
+        return false
+    end
+
+    device.connection_status = "DISCONNECTED"
+    device.disconnected_at = timestamp()
+    device.disconnect_reason = reason or "Heartbeat timeout"
+
+    -- Revoke active security session.
+    if Security and Security.initialized then
+        local session = Security.getSession(computerID)
+
+        if session then
+            Security.logout(computerID)
+        end
+
+        Security.data.sessions[tostring(computerID)] = nil
+
+        Security.data.logs = Security.data.logs or {}
+
+        table.insert(Security.data.logs, {
+            event = "NETWORK_DISCONNECT",
+            computer_id = tostring(computerID),
+            details = device.disconnect_reason,
+            timestamp = timestamp()
+        })
+
+        while #Security.data.logs > 500 do
+            table.remove(Security.data.logs, 1)
+        end
+
+        Security.data.sessions[tostring(computerID)] = nil
+
+        if Security.data then
+            -- Persist the revoked session and audit record.
+            Security.data.sessions[tostring(computerID)] = nil
+
+            if DB and DB.save then
+                DB.save("security", {
+                    schema_version = 1,
+                    records = { Security.data }
+                })
+            end
+        end
+    end
+
+    return true
+end
+
+function Network.checkDisconnected()
+    local currentTime = timestamp()
+    local disconnected = {}
+
+    for computerID, device in pairs(Network.devices) do
+        if device.connection_status == "CONNECTED" then
+            local lastSeen = device.last_communication or 0
+
+            if currentTime - lastSeen >= HEARTBEAT_TIMEOUT then
+                if disconnectDevice(computerID, "Heartbeat timeout") then
+                    table.insert(disconnected, computerID)
+                end
+            end
+        end
+    end
+
+    return disconnected
+end
+
+function Network.getHeartbeatTimeout()
+    return HEARTBEAT_TIMEOUT
 end
 
 --========================================================
@@ -121,19 +207,18 @@ local function processMessage(sender, message, protocol)
         return
     end
 
+    if message.network_id ~= Config.NETWORK_ID then
+        logRejected(sender, "Network ID mismatch")
+        return
+    end
+
     if message.type == "DEVICE_HEARTBEAT" then
         Network.registerDevice(sender, message)
         return
     end
 
     if message.type == "DEVICE_DISCONNECT" then
-        local device = Network.devices[sender]
-
-        if device then
-            device.connection_status = "DISCONNECTED"
-            device.last_communication = timestamp()
-        end
-
+        disconnectDevice(sender, "Device reported disconnect")
         return
     end
 
@@ -190,16 +275,10 @@ function Network.sendMessage(target, message_type, data)
         data = {}
     end
 
-    local message = {
+    send(target, {
         type = message_type,
         data = data
-    }
-
-    if target then
-        send(target, message)
-    else
-        send(nil, message)
-    end
+    })
 
     return true
 end
@@ -220,21 +299,29 @@ function Network.start()
     end
 
     Network.running = true
-
     Network.announce()
 
     local nextHeartbeat = os.clock() + Config.HEARTBEAT_INTERVAL
+    local nextDisconnectCheck = os.clock() + CHECK_INTERVAL
 
     while Network.running do
         local event, sender, message, protocol =
-            os.pullEvent("rednet_message")
+            os.pullEventTimeout(1)
 
-        processMessage(sender, message, protocol)
+        if event == "rednet_message" then
+            processMessage(sender, message, protocol)
+        end
 
         if os.clock() >= nextHeartbeat then
             Network.announce()
             nextHeartbeat =
                 os.clock() + Config.HEARTBEAT_INTERVAL
+        end
+
+        if os.clock() >= nextDisconnectCheck then
+            Network.checkDisconnected()
+            nextDisconnectCheck =
+                os.clock() + CHECK_INTERVAL
         end
     end
 
