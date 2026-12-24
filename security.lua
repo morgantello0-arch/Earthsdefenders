@@ -309,6 +309,7 @@ end
 -- AUTHENTICATION
 --========================================================
 
+
 function Security.authenticate(role, password, computerID, username)
     if not Security.initialized then
         return false, "Security Manager not initialized"
@@ -328,9 +329,27 @@ function Security.authenticate(role, password, computerID, username)
         return false, "Invalid access role"
     end
 
+    -- Validate Ranger identity before password authentication.
     if role == "ranger" then
         if type(username) ~= "string" or username == "" then
             return false, "Ranger username required"
+        end
+
+        if type(Registry) ~= "table"
+            or type(Registry.findByUsername) ~= "function" then
+            return false, "Ranger Registry unavailable"
+        end
+
+        local ranger = Registry.findByUsername(username)
+
+        if not ranger then
+            return false, "Ranger not registered"
+        end
+
+        local status = string.lower(tostring(ranger.status or ""))
+
+        if status ~= "active" then
+            return false, "Ranger is not active"
         end
     end
 
@@ -398,6 +417,7 @@ function Security.authenticate(role, password, computerID, username)
 
     return true, session
 end
+
 
 --========================================================
 -- SESSION MANAGEMENT
