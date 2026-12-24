@@ -291,9 +291,6 @@ end
 
 -- SEARCH SYSTEM WITH ON-SCREEN KEYBOARD
 
-
--- SEARCH SYSTEM WITH ON-SCREEN KEYBOARD
-
 local searchText = ""
 local searchMode = "username"
 local searchResults = {}
@@ -356,6 +353,7 @@ end
 
 local function drawKeyboard()
     local keyboard = {
+        {"1","2","3","4","5","6","7","8","9","0"},
         {"Q","W","E","R","T","Y","U","I","O","P"},
         {"A","S","D","F","G","H","J","K","L"},
         {"Z","X","C","V","B","N","M"}
@@ -383,7 +381,7 @@ local function drawKeyboard()
         end
     end
 
-    local actionY = startY + 7
+    local actionY = startY + 9
 
     button(2, actionY, 7, "SPACE", "KEY_SPACE", colors.gray)
     button(10, actionY, 7, "DELETE", "KEY_DELETE", colors.orange)
