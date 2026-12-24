@@ -68,20 +68,20 @@ local function authenticate()
     print("PERSONNEL AUTHENTICATION")
     line()
 
-    local username = os.getComputerLabel()
+    local username = input("Enter Minecraft username")
 
-    if not username or username == "" then
-        username = input("Enter Minecraft username")
-    else
-        print("Computer label: " .. username)
-    end
+    local roster, err = Personnel.getRoster(username)
 
-    local data, err = Personnel.getRoster(username)
-
-    if not data then
+    if not roster then
         showError(err)
         return nil
     end
+
+    print("")
+    print("ACCESS GRANTED")
+    print("Welcome, " .. username)
+
+    pause()
 
     return username
 end
