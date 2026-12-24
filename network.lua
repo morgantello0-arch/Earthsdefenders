@@ -9,7 +9,6 @@ local Network = {}
 
 Network.running = false
 Network.initialized = false
-
 Network.devices = {}
 
 Network.HEARTBEAT_TIMEOUT = 60000
@@ -48,7 +47,7 @@ function Network.loadConfiguration()
 end
 
 --========================================================
--- OPEN WIRED NETWORK
+-- OPEN NETWORK
 --========================================================
 
 function Network.openNetwork()
@@ -87,15 +86,13 @@ function Network.initialize()
         return true
     end
 
-    local success, message =
-        Network.loadConfiguration()
+    local success, message = Network.loadConfiguration()
 
     if not success then
         return false, message
     end
 
-    success, message =
-        Network.openNetwork()
+    success, message = Network.openNetwork()
 
     if not success then
         return false, message
@@ -109,7 +106,7 @@ function Network.initialize()
 end
 
 --========================================================
--- DEVICE REGISTRATION
+-- REGISTER DEVICE
 --========================================================
 
 function Network.registerDevice(computerID, information)
@@ -122,15 +119,9 @@ function Network.registerDevice(computerID, information)
 
     Network.devices[computerID] = {
         computer_id = computerID,
-
-        sender_name =
-            information.sender_name or "UNKNOWN",
-
-        device_type =
-            information.device_type or "UNKNOWN",
-
+        sender_name = information.sender_name or "UNKNOWN",
+        device_type = information.device_type or "UNKNOWN",
         connection_status = "CONNECTED",
-
         last_communication = os.epoch("utc")
     }
 
@@ -147,6 +138,9 @@ function Network.getDevices()
     return Network.devices
 end
 
+-- IMPORTANT: Lowercase compatibility alias.
+Network.getdevices = Network.getDevices
+
 --========================================================
 -- GET DEVICE
 --========================================================
@@ -156,7 +150,7 @@ function Network.getDevice(computerID)
 end
 
 --========================================================
--- HEARTBEAT
+-- UPDATE HEARTBEAT
 --========================================================
 
 function Network.updateHeartbeat(computerID)
@@ -190,19 +184,12 @@ function Network.disconnectDevice(computerID, reason)
     end
 
     device.connection_status = "DISCONNECTED"
-
-    device.disconnect_reason =
-        reason or "Connection timeout"
-
+    device.disconnect_reason = reason or "Connection timeout"
     device.disconnected_at = os.epoch("utc")
 
-    print(
-        "[NETWORK] Device disconnected: "
-        .. tostring(computerID)
-    )
+    print("[NETWORK] Device disconnected: " .. tostring(computerID))
 
-    if Security and Security.getSession
-        and Security.logout then
+    if Security and Security.getSession and Security.logout then
 
         local ok, session = pcall(
             Security.getSession,
@@ -247,7 +234,7 @@ function Network.checkDisconnected()
 end
 
 --========================================================
--- PROCESS NETWORK MESSAGE
+-- PROCESS MESSAGE
 --========================================================
 
 function Network.processMessage(senderID, message)
@@ -283,7 +270,7 @@ function Network.processMessage(senderID, message)
 end
 
 --========================================================
--- BROADCAST MAINFRAME STATUS
+-- BROADCAST STATUS
 --========================================================
 
 function Network.broadcastStatus()
@@ -294,20 +281,14 @@ function Network.broadcastStatus()
 
     local message = {
         type = "MAINFRAME_STATUS",
-
         network_id = Network.Config.NETWORK_ID,
-
         mainframe_id = os.getComputerID(),
-
-        mainframe_name =
-            os.getComputerLabel()
+        mainframe_name = os.getComputerLabel()
             or "EARTH_DEFENDERS_MAINFRAME",
-
         timestamp = os.epoch("utc")
     }
 
-    local protocol =
-        Network.Config.DISCOVERY_PROTOCOL
+    local protocol = Network.Config.DISCOVERY_PROTOCOL
 
     if protocol then
         rednet.broadcast(message, protocol)
@@ -319,7 +300,7 @@ function Network.broadcastStatus()
 end
 
 --========================================================
--- NETWORK EVENT LOOP
+-- START NETWORK
 --========================================================
 
 function Network.start()
@@ -343,8 +324,7 @@ function Network.start()
 
     while Network.running do
 
-        local event, parameter1, parameter2 =
-            os.pullEvent()
+        local event, parameter1, parameter2 = os.pullEvent()
 
         if event == "rednet_message" then
 
@@ -376,7 +356,7 @@ function Network.start()
 end
 
 --========================================================
--- STOP
+-- STOP NETWORK
 --========================================================
 
 function Network.stop()
@@ -385,16 +365,12 @@ function Network.stop()
 end
 
 --========================================================
--- HEARTBEAT TIMEOUT
+-- GETTERS
 --========================================================
 
 function Network.getHeartbeatTimeout()
     return Network.HEARTBEAT_TIMEOUT
 end
-
---========================================================
--- NETWORK STATUS
---========================================================
 
 function Network.getStatus()
 
