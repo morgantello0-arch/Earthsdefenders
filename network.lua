@@ -287,46 +287,52 @@ end
 -- NETWORK EVENT LOOP
 --========================================================
 
-function Network.start()
-    if Network.running then
-        return false, "Network already running"
-    end
 
-    local success, reason = Network.initialize()
+function Network.start()
+    local success, message = Network.initialize()
 
     if not success then
-        return false, reason
+        print("[NETWORK ERROR] " .. tostring(message))
+        return false
     end
 
     Network.running = true
-    Network.announce()
 
-    local nextHeartbeat = os.clock() + Config.HEARTBEAT_INTERVAL
-    local nextDisconnectCheck = os.clock() + CHECK_INTERVAL
+    print("[NETWORK] Network service started")
+
+    local lastCheck = os.epoch("utc")
+    local timer = os.startTimer(1)
+
+    Network.broadcastStatus()
 
     while Network.running do
-        local event, sender, message, protocol =
-            os.pullEventTimeout(1)
+        local event, senderID, message = os.pullEvent()
 
         if event == "rednet_message" then
-            processMessage(sender, message, protocol)
+            Network.processMessage(senderID, message)
         end
 
-        if os.clock() >= nextHeartbeat then
-            Network.announce()
-            nextHeartbeat =
-                os.clock() + Config.HEARTBEAT_INTERVAL
-        end
+        if event == "timer" and senderID == timer then
+            local currentTime = os.epoch("utc")
 
-        if os.clock() >= nextDisconnectCheck then
-            Network.checkDisconnected()
-            nextDisconnectCheck =
-                os.clock() + CHECK_INTERVAL
+            if currentTime - lastCheck >=
+                Network.CHECK_INTERVAL * 1000 then
+
+                Network.checkDisconnected()
+                Network.broadcastStatus()
+
+                lastCheck = currentTime
+            end
+
+            timer = os.startTimer(1)
         end
     end
 
+    print("[NETWORK] Network service stopped")
+
     return true
 end
+
 
 function Network.stop()
     Network.running = false
