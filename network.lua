@@ -1,64 +1,162 @@
---========================================================
--- EARTH DEFENDERS COMMAND NETWORK
--- File: network.lua
--- Purpose: Mainframe network controller
--- Version: 1.1
---========================================================
 
-local Config = dofile("network_config.lua")
+--========================================================
+-- POWER RANGERS: EARTH DEFENDERS
+-- File: network.lua
+-- Earth Defenders Network Controller
+--========================================================
 
 local Network = {}
 
 Network.running = false
-Network.modems = {}
+Network.initialized = false
+
 Network.devices = {}
-Network.rejected = {}
-Network.handlers = {}
 
-local DISCOVERY_PROTOCOL = Config.DISCOVERY_PROTOCOL
-local MAIN_PROTOCOL = Config.MAIN_PROTOCOL
+Network.HEARTBEAT_TIMEOUT = 60000
+Network.CHECK_INTERVAL = 5
 
-local HEARTBEAT_TIMEOUT = 60000 -- 60 seconds
-local CHECK_INTERVAL = 5
+Network.services = {
+    configuration = false,
+    modem = false,
+    rednet = false
+}
 
 --========================================================
--- INTERNAL UTILITIES
+-- LOAD CONFIGURATION
 --========================================================
 
-local function timestamp()
-    return os.epoch("utc")
-end
+function Network.loadConfiguration()
+    local ok, config = pcall(dofile, "network_config.lua")
 
-local function logRejected(sender, reason)
-    table.insert(Network.rejected, {
-        sender = sender,
-        reason = reason,
-        time = timestamp()
-    })
-
-    while #Network.rejected > 100 do
-        table.remove(Network.rejected, 1)
+    if not ok then
+        return false, tostring(config)
     end
-end
 
-local function send(target, message)
-    message.sender_id = os.getComputerID()
-    message.sender_name = os.getComputerLabel() or "UNKNOWN"
-    message.network_id = Config.NETWORK_ID
-    message.timestamp = timestamp()
-
-    if target then
-        rednet.send(target, message, MAIN_PROTOCOL)
-    else
-        rednet.broadcast(message, MAIN_PROTOCOL)
+    if type(config) ~= "table" then
+        return false, "Invalid network configuration"
     end
+
+    if type(config.openWiredNetwork) ~= "function" then
+        return false, "openWiredNetwork function missing"
+    end
+
+    Network.Config = config
+    Network.services.configuration = true
+
+    return true
 end
 
 --========================================================
--- DISCONNECT MANAGEMENT
+-- OPEN WIRED NETWORK
 --========================================================
 
-local function disconnectDevice(computerID, reason)
+function Network.openNetwork()
+    local ok, result = pcall(
+        Network.Config.openWiredNetwork
+    )
+
+    if not ok then
+        return false, tostring(result)
+    end
+
+    if result == false then
+        return false, "Wired network failed to open"
+    end
+
+    if not rednet.isOpen() then
+        return false, "Rednet is not open"
+    end
+
+    Network.services.modem = true
+    Network.services.rednet = true
+
+    print("[NETWORK] Wired network initialized")
+
+    return true
+end
+
+--========================================================
+-- INITIALIZE
+--========================================================
+
+function Network.initialize()
+    if Network.initialized then
+        return true
+    end
+
+    local success, message =
+        Network.loadConfiguration()
+
+    if not success then
+        return false, message
+    end
+
+    success, message =
+        Network.openNetwork()
+
+    if not success then
+        return false, message
+    end
+
+    Network.initialized = true
+
+    print("[NETWORK] Network initialized")
+
+    return true
+end
+
+--========================================================
+-- DEVICE REGISTRATION
+--========================================================
+
+function Network.registerDevice(computerID, information)
+    if type(computerID) ~= "number" then
+        return false, "Invalid computer ID"
+    end
+
+    information = information or {}
+
+    Network.devices[computerID] = {
+        computer_id = computerID,
+
+        sender_name =
+            information.sender_name or "UNKNOWN",
+
+        device_type =
+            information.device_type or "UNKNOWN",
+
+        connection_status = "CONNECTED",
+
+        last_communication = os.epoch("utc")
+    }
+
+    print("[NETWORK] Registered device: " .. computerID)
+
+    return true
+end
+
+--========================================================
+-- HEARTBEAT
+--========================================================
+
+function Network.updateHeartbeat(computerID)
+    local device = Network.devices[computerID]
+
+    if not device then
+        return false
+    end
+
+    device.last_communication = os.epoch("utc")
+    device.connection_status = "CONNECTED"
+
+    return true
+end
+
+--========================================================
+-- DISCONNECT DEVICE
+--========================================================
+
+function Network.disconnectDevice(computerID, reason)
     local device = Network.devices[computerID]
 
     if not device then
@@ -66,219 +164,131 @@ local function disconnectDevice(computerID, reason)
     end
 
     if device.connection_status == "DISCONNECTED" then
-        return false
+        return true
     end
 
     device.connection_status = "DISCONNECTED"
-    device.disconnected_at = timestamp()
-    device.disconnect_reason = reason or "Heartbeat timeout"
 
-    -- Revoke active security session.
-    if Security and Security.initialized then
-        local session = Security.getSession(computerID)
+    device.disconnect_reason =
+        reason or "Connection timeout"
 
-        if session then
-            Security.logout(computerID)
-        end
+    device.disconnected_at = os.epoch("utc")
 
-        Security.data.sessions[tostring(computerID)] = nil
+    print(
+        "[NETWORK] Device disconnected: "
+        .. tostring(computerID)
+    )
 
-        Security.data.logs = Security.data.logs or {}
+    if Security and Security.getSession
+        and Security.logout then
 
-        table.insert(Security.data.logs, {
-            event = "NETWORK_DISCONNECT",
-            computer_id = tostring(computerID),
-            details = device.disconnect_reason,
-            timestamp = timestamp()
-        })
+        local ok, session = pcall(
+            Security.getSession,
+            computerID
+        )
 
-        while #Security.data.logs > 500 do
-            table.remove(Security.data.logs, 1)
-        end
-
-        Security.data.sessions[tostring(computerID)] = nil
-
-        if Security.data then
-            -- Persist the revoked session and audit record.
-            Security.data.sessions[tostring(computerID)] = nil
-
-            if DB and DB.save then
-                DB.save("security", {
-                    schema_version = 1,
-                    records = { Security.data }
-                })
-            end
+        if ok and session then
+            pcall(Security.logout, computerID)
         end
     end
 
     return true
 end
 
+--========================================================
+-- DISCONNECTED DEVICE CHECK
+--========================================================
+
 function Network.checkDisconnected()
-    local currentTime = timestamp()
-    local disconnected = {}
+    local currentTime = os.epoch("utc")
 
     for computerID, device in pairs(Network.devices) do
         if device.connection_status == "CONNECTED" then
-            local lastSeen = device.last_communication or 0
 
-            if currentTime - lastSeen >= HEARTBEAT_TIMEOUT then
-                if disconnectDevice(computerID, "Heartbeat timeout") then
-                    table.insert(disconnected, computerID)
-                end
+            local elapsed =
+                currentTime - device.last_communication
+
+            if elapsed > Network.HEARTBEAT_TIMEOUT then
+                Network.disconnectDevice(
+                    computerID,
+                    "Heartbeat timeout"
+                )
             end
         end
     end
 
-    return disconnected
-end
-
-function Network.getHeartbeatTimeout()
-    return HEARTBEAT_TIMEOUT
+    return true
 end
 
 --========================================================
--- DEVICE REGISTRY
+-- PROCESS NETWORK MESSAGE
 --========================================================
 
-function Network.registerDevice(sender, message)
-    if not sender or type(message) ~= "table" then
+function Network.processMessage(senderID, message)
+    if type(message) ~= "table" then
         return false
     end
 
-    local existing = Network.devices[sender]
+    if message.network_id ~= Network.Config.NETWORK_ID then
+        return false
+    end
 
-    Network.devices[sender] = {
-        computer_id = sender,
-        name = message.sender_name or "UNKNOWN",
-        device_type = message.device_type or "FACILITY",
-        connection_status = "CONNECTED",
-        first_seen = existing and existing.first_seen or timestamp(),
-        last_communication = timestamp()
+    if message.type == "DEVICE_REGISTER" then
+
+        return Network.registerDevice(
+            senderID,
+            message.information
+        )
+
+    elseif message.type == "DEVICE_HEARTBEAT" then
+
+        return Network.updateHeartbeat(senderID)
+
+    elseif message.type == "DEVICE_DISCONNECT" then
+
+        return Network.disconnectDevice(
+            senderID,
+            "Device reported disconnect"
+        )
+    end
+
+    return false
+end
+
+--========================================================
+-- BROADCAST MAINFRAME STATUS
+--========================================================
+
+function Network.broadcastStatus()
+    if not Network.initialized then
+        return false
+    end
+
+    local message = {
+        type = "MAINFRAME_STATUS",
+
+        network_id = Network.Config.NETWORK_ID,
+
+        mainframe_id = os.getComputerID(),
+
+        mainframe_name =
+            os.getComputerLabel()
+            or "EARTH_DEFENDERS_MAINFRAME",
+
+        timestamp = os.epoch("utc")
     }
 
-    return true
-end
+    local discoveryProtocol =
+        Network.Config.DISCOVERY_PROTOCOL
 
-function Network.getDevices()
-    return Network.devices
-end
-
-function Network.getRejectedAttempts()
-    return Network.rejected
-end
-
---========================================================
--- MESSAGE HANDLERS
---========================================================
-
-function Network.registerHandler(message_type, callback)
-    if type(message_type) ~= "string" then
-        return false
-    end
-
-    if type(callback) ~= "function" then
-        return false
-    end
-
-    Network.handlers[message_type] = callback
-    return true
-end
-
-local function processMessage(sender, message, protocol)
-    if type(message) ~= "table" then
-        logRejected(sender, "Invalid message format")
-        return
-    end
-
-    if protocol == DISCOVERY_PROTOCOL then
-        if message.type == "DISCOVER_MAINFRAME" then
-            send(sender, {
-                type = "MAINFRAME_DISCOVERY_RESPONSE",
-                mainframe = Config.getIdentity()
-            })
-        end
-
-        return
-    end
-
-    if protocol ~= MAIN_PROTOCOL then
-        logRejected(sender, "Unknown protocol")
-        return
-    end
-
-    if message.network_id ~= Config.NETWORK_ID then
-        logRejected(sender, "Network ID mismatch")
-        return
-    end
-
-    if message.type == "DEVICE_HEARTBEAT" then
-        Network.registerDevice(sender, message)
-        return
-    end
-
-    if message.type == "DEVICE_DISCONNECT" then
-        disconnectDevice(sender, "Device reported disconnect")
-        return
-    end
-
-    local handler = Network.handlers[message.type]
-
-    if handler then
-        Network.registerDevice(sender, message)
-
-        local success, err = pcall(handler, sender, message)
-
-        if not success then
-            logRejected(sender, "Handler error: " .. tostring(err))
-        end
+    if discoveryProtocol then
+        rednet.broadcast(
+            message,
+            discoveryProtocol
+        )
     else
-        logRejected(sender, "Unknown message type")
+        rednet.broadcast(message)
     end
-end
-
---========================================================
--- NETWORK STARTUP
---========================================================
-
-function Network.initialize()
-    Network.modems = Config.openWiredNetwork()
-
-    if #Network.modems == 0 then
-        return false, "No wired modem detected"
-    end
-
-    return true, "Wired network initialized"
-end
-
---========================================================
--- MAINFRAME ANNOUNCEMENT
---========================================================
-
-function Network.announce()
-    send(nil, {
-        type = "MAINFRAME_ANNOUNCEMENT",
-        mainframe = Config.getIdentity()
-    })
-end
-
---========================================================
--- MESSAGE SENDING
---========================================================
-
-function Network.sendMessage(target, message_type, data)
-    if type(message_type) ~= "string" then
-        return false, "Invalid message type"
-    end
-
-    if type(data) ~= "table" then
-        data = {}
-    end
-
-    send(target, {
-        type = message_type,
-        data = data
-    })
 
     return true
 end
@@ -286,7 +296,6 @@ end
 --========================================================
 -- NETWORK EVENT LOOP
 --========================================================
-
 
 function Network.start()
     local success, message = Network.initialize()
@@ -301,18 +310,25 @@ function Network.start()
     print("[NETWORK] Network service started")
 
     local lastCheck = os.epoch("utc")
-    local timer = os.startTimer(1)
 
     Network.broadcastStatus()
 
+    local timer = os.startTimer(1)
+
     while Network.running do
-        local event, senderID, message = os.pullEvent()
+
+        local event, parameter1, parameter2 =
+            os.pullEvent()
 
         if event == "rednet_message" then
-            Network.processMessage(senderID, message)
-        end
 
-        if event == "timer" and senderID == timer then
+            Network.processMessage(
+                parameter1,
+                parameter2
+            )
+
+        elseif event == "timer" and parameter1 == timer then
+
             local currentTime = os.epoch("utc")
 
             if currentTime - lastCheck >=
@@ -333,19 +349,34 @@ function Network.start()
     return true
 end
 
+--========================================================
+-- STOP
+--========================================================
 
 function Network.stop()
     Network.running = false
-
-    for _, name in ipairs(Network.modems) do
-        if rednet.isOpen(name) then
-            rednet.close(name)
-        end
-    end
-
-    Network.modems = {}
-
     return true
 end
+
+--========================================================
+-- INFORMATION
+--========================================================
+
+function Network.getHeartbeatTimeout()
+    return Network.HEARTBEAT_TIMEOUT
+end
+
+function Network.getStatus()
+    return {
+        initialized = Network.initialized,
+        running = Network.running,
+        devices = Network.devices,
+        services = Network.services
+    }
+end
+
+--========================================================
+-- RETURN MODULE
+--========================================================
 
 return Network
