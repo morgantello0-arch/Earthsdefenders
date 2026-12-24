@@ -1,20 +1,20 @@
-
 --========================================================
 -- EARTH DEFENDERS COMMAND NETWORK
 -- File: security.lua
--- Security Manager v1.0
+-- Security Manager v1.1
 --========================================================
 
 local Security = {}
 
-Security.version = "1.0"
+Security.version = "1.1"
 Security.initialized = false
 Security.data = nil
 
 local DB = dofile("database.lua")
 
 local LOCKOUT_ATTEMPTS = 3
-local LOCKOUT_DURATION = 300000 -- 5 minutes
+local LOCKOUT_DURATION = 300000
+local SESSION_TIMEOUT = 1800000 -- 30 minutes
 
 --========================================================
 -- UTILITIES
@@ -30,12 +30,7 @@ local function newSalt()
         tostring(math.random(100000, 999999))
 end
 
--- IMPORTANT:
--- This is a lightweight obfuscating hash, NOT a
--- cryptographically secure password hash.
--- Replace with a vetted cryptographic implementation
--- before using this system outside a roleplay environment.
-
+-- Lightweight roleplay hash; NOT cryptographically secure.
 local function hashPassword(password, salt)
     local value = 2166136261
     local input = salt .. password
@@ -309,7 +304,6 @@ end
 -- AUTHENTICATION
 --========================================================
 
-
 function Security.authenticate(role, password, computerID, username)
     if not Security.initialized then
         return false, "Security Manager not initialized"
@@ -329,7 +323,7 @@ function Security.authenticate(role, password, computerID, username)
         return false, "Invalid access role"
     end
 
-    -- Validate Ranger identity before password authentication.
+    -- Validate Ranger identity.
     if role == "ranger" then
         if type(username) ~= "string" or username == "" then
             return false, "Ranger username required"
@@ -396,11 +390,14 @@ function Security.authenticate(role, password, computerID, username)
 
     Security.data.failed_attempts[id] = 0
 
+    local currentTime = now()
+
     local session = {
         role = role,
         computer_id = id,
         username = username,
-        created = now(),
+        created = currentTime,
+        last_activity = currentTime,
         active = true
     }
 
@@ -418,27 +415,59 @@ function Security.authenticate(role, password, computerID, username)
     return true, session
 end
 
-
 --========================================================
 -- SESSION MANAGEMENT
 --========================================================
 
 function Security.getSession(computerID)
-    local session =
-        Security.data.sessions[tostring(computerID)]
-
-    if session and session.active then
-        return session
+    if not Security.initialized then
+        return nil
     end
 
-    return nil
-end
-
-function Security.logout(computerID)
     local id = tostring(computerID)
     local session = Security.data.sessions[id]
 
-    if not session then
+    if not session or not session.active then
+        return nil
+    end
+
+    local currentTime = now()
+
+    -- Support sessions created before this update.
+    if not session.last_activity then
+        session.last_activity = session.created or currentTime
+    end
+
+    -- Expire inactive sessions.
+    if currentTime - session.last_activity >= SESSION_TIMEOUT then
+        session.active = false
+        session.ended = currentTime
+        session.expired = true
+
+        logEvent("SESSION_EXPIRED", id, session.role)
+
+        save()
+
+        return nil
+    end
+
+    -- Refresh inactivity timer.
+    session.last_activity = currentTime
+
+    save()
+
+    return session
+end
+
+function Security.logout(computerID)
+    if not Security.initialized then
+        return false, "Security Manager not initialized"
+    end
+
+    local id = tostring(computerID)
+    local session = Security.data.sessions[id]
+
+    if not session or not session.active then
         return false, "No active session"
     end
 
@@ -448,6 +477,10 @@ function Security.logout(computerID)
     logEvent("LOGOUT", id, session.role)
 
     return save()
+end
+
+function Security.getSessionTimeout()
+    return SESSION_TIMEOUT
 end
 
 --========================================================
