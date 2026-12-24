@@ -2,12 +2,12 @@
 --========================================================
 -- POWER RANGERS: EARTH DEFENDERS
 -- File: ed_startup.lua
--- Automatic Mainframe & Monitor Startup
+-- Universal Mainframe Startup System
 --========================================================
 
 local Startup = {}
 
-Startup.VERSION = "1.0"
+Startup.VERSION = "1.1"
 
 Startup.REQUIRED_FILES = {
     "mainframe.lua",
@@ -19,25 +19,32 @@ Startup.REQUIRED_FILES = {
     "personnel.lua"
 }
 
+Startup.monitor = nil
+Startup.monitorName = nil
+Startup.Mainframe = nil
+
 --========================================================
--- DISPLAY
+-- STATUS OUTPUT
 --========================================================
 
 local function printStatus(message)
-    print("[EARTH DEFENDERS] " .. message)
+    print("[EARTH DEFENDERS] " .. tostring(message))
 end
 
 --========================================================
--- FILE CHECK
+-- CHECK REQUIRED FILES
 --========================================================
 
 function Startup.checkFiles()
+
     printStatus("Checking system files...")
 
     for _, file in ipairs(Startup.REQUIRED_FILES) do
+
         if not fs.exists(file) then
             return false, "Missing file: " .. file
         end
+
     end
 
     printStatus("All required files found.")
@@ -46,34 +53,74 @@ function Startup.checkFiles()
 end
 
 --========================================================
--- MONITOR DETECTION
+-- UNIVERSAL MONITOR DETECTION
 --========================================================
 
 function Startup.findMonitor()
-    printStatus("Searching for monitor...")
 
-    local monitor, monitorName =
-        peripheral.find("monitor")
+    printStatus("Searching for monitors...")
 
-    if not monitor then
+    Startup.monitor = nil
+    Startup.monitorName = nil
+
+    local monitorNames = {}
+
+    for _, name in ipairs(peripheral.getNames()) do
+
+        if peripheral.getType(name) == "monitor" then
+            table.insert(monitorNames, name)
+        end
+
+    end
+
+    if #monitorNames == 0 then
         return false, "No monitor detected."
     end
 
-    Startup.monitor = monitor
-    Startup.monitorName = monitorName
+    -- Prefer the first available monitor.
+    local selectedName = monitorNames[1]
 
+    local selectedMonitor = peripheral.wrap(selectedName)
+
+    if not selectedMonitor then
+        return false, "Unable to connect to monitor."
+    end
+
+    Startup.monitor = selectedMonitor
+    Startup.monitorName = selectedName
+
+    -- Configure monitor.
     local ok, err = pcall(function()
-        monitor.setTextScale(0.5)
+
+        selectedMonitor.setTextScale(0.5)
+
+        selectedMonitor.setBackgroundColor(colors.black)
+        selectedMonitor.setTextColor(colors.white)
+
+        selectedMonitor.clear()
+        selectedMonitor.setCursorPos(1, 1)
+
     end)
 
     if not ok then
         return false, "Monitor setup failed: " .. tostring(err)
     end
 
-    local width, height = monitor.getSize()
+    local width, height = selectedMonitor.getSize()
 
-    printStatus("Monitor detected: " .. monitorName)
-    printStatus("Resolution: " .. width .. "x" .. height)
+    Startup.monitorWidth = width
+    Startup.monitorHeight = height
+
+    printStatus("Monitor detected: " .. selectedName)
+
+    printStatus(
+        "Resolution: "
+        .. tostring(width)
+        .. "x"
+        .. tostring(height)
+    )
+
+    printStatus("Monitor configuration complete.")
 
     return true
 end
@@ -83,12 +130,14 @@ end
 --========================================================
 
 function Startup.loadMainframe()
+
     printStatus("Loading mainframe controller...")
 
     local ok, result = pcall(dofile, "mainframe.lua")
 
     if not ok then
-        return false, "Mainframe loading failed: " .. tostring(result)
+        return false,
+            "Mainframe loading failed: " .. tostring(result)
     end
 
     if type(result) ~= "table" then
@@ -97,55 +146,120 @@ function Startup.loadMainframe()
 
     Startup.Mainframe = result
 
+    printStatus("Mainframe controller loaded.")
+
     return true
 end
 
 --========================================================
--- CONNECT MONITOR
+-- CONNECT MONITOR TO MAINFRAME
 --========================================================
 
 function Startup.connectMonitor()
+
     local Mainframe = Startup.Mainframe
 
     if type(Mainframe.findMonitor) == "function" then
-        local ok, result = pcall(Mainframe.findMonitor)
+
+        local ok, result = pcall(
+            Mainframe.findMonitor
+        )
 
         if not ok then
-            return false, tostring(result)
+            printStatus(
+                "Automatic monitor detection failed: "
+                .. tostring(result)
+            )
         end
+
     end
 
-    -- Ensure the detected monitor is available.
-    if not Mainframe.monitor then
-        Mainframe.monitor = Startup.monitor
-        Mainframe.monitorName = Startup.monitorName
-    end
+    -- Assign our confirmed monitor directly.
+    Mainframe.monitor = Startup.monitor
+    Mainframe.monitorName = Startup.monitorName
 
     if not Mainframe.monitor then
         return false, "Mainframe monitor connection failed."
     end
 
+    printStatus("Monitor connected to mainframe.")
+
     return true
 end
 
 --========================================================
--- START MAINFRAME
+-- VERIFY MAINFRAME SERVICES
+--========================================================
+
+function Startup.verifyServices()
+
+    local Mainframe = Startup.Mainframe
+
+    if type(Mainframe.initialize) ~= "function" then
+        return false, "Mainframe initialize function missing."
+    end
+
+    printStatus("Initializing mainframe services...")
+
+    local ok, result, message = pcall(
+        Mainframe.initialize
+    )
+
+    if not ok then
+        return false, tostring(result)
+    end
+
+    if result == false then
+        return false, tostring(message or "Initialization failed.")
+    end
+
+    printStatus("Mainframe services initialized.")
+
+    return true
+end
+
+--========================================================
+-- VERIFY NETWORK
+--========================================================
+
+function Startup.verifyNetwork()
+
+    local Network = Startup.Mainframe.Network
+
+    if type(Network) ~= "table" then
+        return false, "Network module unavailable."
+    end
+
+    if type(Network.broadcastStatus) ~= "function" then
+        return false, "Network broadcast function missing."
+    end
+
+    if type(Network.start) ~= "function" then
+        return false, "Network start function missing."
+    end
+
+    printStatus("Network controller verified.")
+
+    return true
+end
+
+--========================================================
+-- LAUNCH MAINFRAME
 --========================================================
 
 function Startup.launch()
-    printStatus("Starting Earth Defenders...")
+
+    printStatus("================================")
+    printStatus("EARTH DEFENDERS ONLINE")
+    printStatus("================================")
 
     if type(Startup.Mainframe.start) ~= "function" then
         return false, "Mainframe start function missing."
     end
 
-    local ok, result = pcall(Startup.Mainframe.start)
+    printStatus("Launching administration console...")
 
-    if not ok then
-        return false, "Startup error: " .. tostring(result)
-    end
-
-    return result
+    return Startup.Mainframe.start()
 end
 
 --========================================================
@@ -153,12 +267,15 @@ end
 --========================================================
 
 function Startup.run()
+
     printStatus("================================")
     printStatus("EARTH DEFENDERS MAINFRAME")
-    printStatus("Startup Version " .. Startup.VERSION)
+    printStatus("STARTUP VERSION " .. Startup.VERSION)
     printStatus("================================")
 
-    local success, message = Startup.checkFiles()
+    local success, message
+
+    success, message = Startup.checkFiles()
 
     if not success then
         printStatus(message)
@@ -179,6 +296,13 @@ function Startup.run()
         return false
     end
 
+    success, message = Startup.verifyServices()
+
+    if not success then
+        printStatus(message)
+        return false
+    end
+
     success, message = Startup.connectMonitor()
 
     if not success then
@@ -186,14 +310,20 @@ function Startup.run()
         return false
     end
 
-    printStatus("Monitor connected.")
-    printStatus("Launching administration console...")
+    success, message = Startup.verifyNetwork()
+
+    if not success then
+        printStatus(message)
+        return false
+    end
+
+    printStatus("All startup checks passed.")
 
     return Startup.launch()
 end
 
 --========================================================
--- EXECUTE
+-- RETURN STARTUP MODULE
 --========================================================
 
 return Startup
