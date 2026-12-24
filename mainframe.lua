@@ -2,14 +2,18 @@
 --========================================================
 -- POWER RANGERS: EARTH DEFENDERS
 -- File: mainframe.lua
--- Earth Defenders Command Network
--- Version: 2.0
+-- Earth Defenders Administration Console
 --========================================================
 
 local Mainframe = {}
 
 Mainframe.name = "EARTH_DEFENDERS_MAINFRAME"
 Mainframe.running = false
+Mainframe.initialized = false
+
+Mainframe.monitor = nil
+Mainframe.monitorName = nil
+Mainframe.selectedDevice = nil
 
 Mainframe.services = {
     database = false,
@@ -20,64 +24,38 @@ Mainframe.services = {
     console = false
 }
 
-Mainframe.selectedDevice = nil
-Mainframe.monitor = nil
-Mainframe.monitorName = nil
-
 --========================================================
 -- LOAD DATABASE
 --========================================================
 
 function Mainframe.loadDatabase()
-    print("[MAINFRAME] Loading database...")
 
-    local success, result = pcall(dofile, "database.lua")
+    local ok, result = pcall(dofile, "database.lua")
 
-    if not success or type(result) ~= "table" then
-        return false, "Database loading failed: " .. tostring(result)
+    if not ok then
+        return false, tostring(result)
     end
 
-    Mainframe.DB = result
     DB = result
-
-    local valid, validation = pcall(DB.validateAll)
-
-    if not valid then
-        return false, "Database validation failed: " .. tostring(validation)
-    end
-
     Mainframe.services.database = true
-    print("[MAINFRAME] Database ready.")
 
     return true
 end
 
 --========================================================
--- LOAD RANGER REGISTRY
+-- LOAD REGISTRY
 --========================================================
 
 function Mainframe.loadRegistry()
-    print("[MAINFRAME] Loading Ranger Registry...")
 
-    local success, result = pcall(dofile, "ranger_registry.lua")
+    local ok, result = pcall(dofile, "ranger_registry.lua")
 
-    if not success or type(result) ~= "table" then
-        return false, "Registry loading failed: " .. tostring(result)
+    if not ok then
+        return false, tostring(result)
     end
 
-    Mainframe.Registry = result
     Registry = result
-
-    if type(Registry.initializePositions) == "function" then
-        local ok, err = pcall(Registry.initializePositions)
-
-        if not ok then
-            return false, tostring(err)
-        end
-    end
-
     Mainframe.services.registry = true
-    print("[MAINFRAME] Ranger Registry ready.")
 
     return true
 end
@@ -87,18 +65,15 @@ end
 --========================================================
 
 function Mainframe.loadPersonnel()
-    print("[MAINFRAME] Loading Personnel Management...")
 
-    local success, result = pcall(dofile, "personnel.lua")
+    local ok, result = pcall(dofile, "personnel.lua")
 
-    if not success or type(result) ~= "table" then
-        return false, "Personnel loading failed: " .. tostring(result)
+    if not ok then
+        return false, tostring(result)
     end
 
-    Mainframe.Personnel = result
+    Personnel = result
     Mainframe.services.personnel = true
-
-    print("[MAINFRAME] Personnel Management ready.")
 
     return true
 end
@@ -108,26 +83,24 @@ end
 --========================================================
 
 function Mainframe.loadSecurity()
-    print("[MAINFRAME] Loading Security Manager...")
 
-    local success, result = pcall(dofile, "security.lua")
+    local ok, result = pcall(dofile, "security.lua")
 
-    if not success or type(result) ~= "table" then
-        return false, "Security loading failed: " .. tostring(result)
+    if not ok then
+        return false, tostring(result)
     end
 
-    Mainframe.Security = result
     Security = result
 
-    local initialized, message = Security.initialize()
+    if Security.initialize then
+        local success, message = Security.initialize()
 
-    if not initialized then
-        return false, tostring(message)
+        if success == false then
+            return false, tostring(message)
+        end
     end
 
     Mainframe.services.security = true
-
-    print("[MAINFRAME] Security Manager ready.")
 
     return true
 end
@@ -137,35 +110,31 @@ end
 --========================================================
 
 function Mainframe.loadNetwork()
-    print("[MAINFRAME] Loading EDCN network...")
 
-    local success, result = pcall(dofile, "network.lua")
+    local ok, result = pcall(dofile, "network.lua")
 
-    if not success or type(result) ~= "table" then
-        return false, "Network loading failed: " .. tostring(result)
+    if not ok then
+        return false, tostring(result)
     end
 
     Mainframe.Network = result
-    Mainframe.services.network = true
 
-    print("[MAINFRAME] Network module ready.")
+    Mainframe.services.network = true
 
     return true
 end
 
 --========================================================
--- INITIALIZATION
+-- INITIALIZE
 --========================================================
 
 function Mainframe.initialize()
-    print("")
-    print("================================")
-    print(" POWER RANGERS COMMAND CENTER")
-    print(" EARTH DEFENDERS MAINFRAME")
-    print("================================")
-    print("")
 
-    local steps = {
+    if Mainframe.initialized then
+        return true
+    end
+
+    local loaders = {
         Mainframe.loadDatabase,
         Mainframe.loadRegistry,
         Mainframe.loadPersonnel,
@@ -173,67 +142,65 @@ function Mainframe.initialize()
         Mainframe.loadNetwork
     }
 
-    for _, step in ipairs(steps) do
-        local success, result = step()
+    for _, loader in ipairs(loaders) do
+
+        local success, message = loader()
 
         if not success then
-            print("[MAINFRAME ERROR]")
-            print(tostring(result))
-            return false, result
+            print("[MAINFRAME ERROR] " .. tostring(message))
+            return false, message
         end
     end
 
-    print("")
-    print("[MAINFRAME] All services loaded.")
+    Mainframe.initialized = true
+
+    print("[MAINFRAME] All services loaded successfully")
+
     return true
 end
 
 --========================================================
--- MONITOR DISCOVERY
+-- FIND MONITOR
 --========================================================
 
 function Mainframe.findMonitor()
+
     if not peripheral then
         return false
     end
 
-    local monitor = peripheral.find("monitor")
+    for _, name in ipairs(peripheral.getNames()) do
 
-    if not monitor then
-        return false
+        if peripheral.getType(name) == "monitor" then
+
+            local monitor = peripheral.wrap(name)
+
+            if monitor then
+
+                Mainframe.monitor = monitor
+                Mainframe.monitorName = name
+
+                monitor.setTextScale(0.5)
+
+                Mainframe.services.console = true
+
+                print("[MAINFRAME] Monitor connected: " .. name)
+
+                return true
+            end
+        end
     end
 
-    Mainframe.monitor = monitor
-    Mainframe.monitorName = peripheral.getName(monitor)
-
-    monitor.setTextScale(0.5)
-
-    Mainframe.services.console = true
-
-    return true
+    return false
 end
 
 --========================================================
--- CONSOLE DRAWING
+-- DRAW HEADER
 --========================================================
 
-local function writeLine(monitor, x, y, text)
-    local width, height = monitor.getSize()
+function Mainframe.drawHeader()
 
-    if y < 1 or y > height then
-        return
-    end
-
-    monitor.setCursorPos(x, y)
-    monitor.write(tostring(text):sub(1, width - x + 1))
-end
-
-function Mainframe.drawConsole()
     local monitor = Mainframe.monitor
-
-    if not monitor then
-        return false
-    end
 
     local width, height = monitor.getSize()
 
@@ -241,238 +208,281 @@ function Mainframe.drawConsole()
     monitor.setTextColor(colors.white)
     monitor.clear()
 
-    -- Header
-    monitor.setBackgroundColor(colors.blue)
-    monitor.setTextColor(colors.white)
-
     monitor.setCursorPos(1, 1)
-    monitor.write(string.rep(" ", width))
+    monitor.write(" EARTH DEFENDERS COMMAND NETWORK")
 
-    writeLine(
-        monitor,
-        2,
-        1,
-        "EARTH DEFENDERS | NETWORK ADMIN"
-    )
+    monitor.setCursorPos(1, 2)
+    monitor.write(string.rep("=", width))
 
-    monitor.setBackgroundColor(colors.black)
+    monitor.setCursorPos(1, 3)
+    monitor.write(" MAINFRAME: ONLINE")
 
-    -- System status
-    local devices = Mainframe.Network.getDevices()
-    local connected = 0
-    local disconnected = 0
+    monitor.setCursorPos(1, 4)
+    monitor.write(" COMPUTER ID: " .. os.getComputerID())
 
-    for _, device in pairs(devices) do
-        if device.connection_status == "CONNECTED" then
-            connected = connected + 1
-        else
-            disconnected = disconnected + 1
-        end
+    monitor.setCursorPos(1, 5)
+    monitor.write(string.rep("-", width))
+end
+
+--========================================================
+-- GET DEVICES
+--========================================================
+
+function Mainframe.getDevices()
+
+    if not Mainframe.Network then
+        return {}
     end
 
-    writeLine(monitor, 2, 3, "NETWORK STATUS: ONLINE")
-    writeLine(monitor, 2, 4, "CONNECTED: " .. connected)
-    writeLine(monitor, 2, 5, "DISCONNECTED: " .. disconnected)
+    if Mainframe.Network.getdevices then
+        return Mainframe.Network.getdevices()
+    end
 
-    -- Device list
-    monitor.setTextColor(colors.cyan)
-    writeLine(monitor, 2, 7, "REGISTERED DEVICES")
+    if Mainframe.Network.getDevices then
+        return Mainframe.Network.getDevices()
+    end
+
+    return Mainframe.Network.devices or {}
+end
+
+--========================================================
+-- DRAW DEVICE LIST
+--========================================================
+
+function Mainframe.drawDeviceList()
+
+    local monitor = Mainframe.monitor
+
+    local width, height = monitor.getSize()
+
+    local devices = Mainframe.getDevices()
+
+    local startY = 7
+    local listWidth = math.floor(width * 0.55)
+
+    monitor.setCursorPos(2, 6)
+    monitor.setTextColor(colors.yellow)
+    monitor.write("REGISTERED DEVICES")
 
     monitor.setTextColor(colors.white)
 
-    local y = 8
-    local deviceIDs = {}
+    monitor.setCursorPos(1, startY)
+    monitor.write(string.rep("-", listWidth))
 
-    for id in pairs(devices) do
-        table.insert(deviceIDs, id)
+    local row = startY + 1
+
+    local ids = {}
+
+    for computerID in pairs(devices) do
+        table.insert(ids, computerID)
     end
 
-    table.sort(deviceIDs)
+    table.sort(ids)
 
-    for _, id in ipairs(deviceIDs) do
-        if y >= height - 4 then
+    Mainframe.deviceRows = {}
+
+    for _, computerID in ipairs(ids) do
+
+        if row >= height - 1 then
             break
         end
 
-        local device = devices[id]
-        local status = device.connection_status
+        local device = devices[computerID]
 
-        if status == "CONNECTED" then
-            monitor.setTextColor(colors.lime)
+        local selected =
+            Mainframe.selectedDevice == computerID
+
+        if selected then
+            monitor.setBackgroundColor(colors.blue)
         else
-            monitor.setTextColor(colors.red)
+            monitor.setBackgroundColor(colors.black)
         end
 
-        local marker = Mainframe.selectedDevice == id and ">" or " "
-
-        writeLine(
-            monitor,
-            2,
-            y,
-            marker .. " [" .. tostring(id) .. "] " ..
-            tostring(device.name)
-        )
-
-        writeLine(
-            monitor,
-            3,
-            y + 1,
-            status
-        )
-
-        y = y + 2
-    end
-
-    -- Selected device information
-    monitor.setTextColor(colors.yellow)
-
-    writeLine(monitor, 2, height - 4, "SELECTED DEVICE")
-
-    local selected = Mainframe.selectedDevice
-    local device = selected and devices[selected]
-
-    if device then
         monitor.setTextColor(colors.white)
 
-        writeLine(
-            monitor,
-            2,
-            height - 3,
-            "ID: " .. tostring(selected)
-        )
+        monitor.setCursorPos(1, row)
 
-        writeLine(
-            monitor,
-            2,
-            height - 2,
-            "NAME: " .. tostring(device.name)
-        )
+        local name = tostring(device.sender_name or "UNKNOWN")
+        local status = tostring(device.connection_status or "UNKNOWN")
 
-        writeLine(
-            monitor,
-            2,
-            height - 1,
-            "STATUS: " .. tostring(device.connection_status)
-        )
-    else
-        writeLine(monitor, 2, height - 2, "Select a device above.")
+        local line = " " .. computerID .. " | " .. name
+
+        local available = listWidth - #line - #status - 2
+
+        if available > 0 then
+            line = line .. string.rep(" ", available)
+        end
+
+        line = line .. status
+
+        monitor.write(line:sub(1, listWidth))
+
+        Mainframe.deviceRows[row] = computerID
+
+        row = row + 1
     end
 
-    -- Footer
-    monitor.setBackgroundColor(colors.blue)
+    monitor.setBackgroundColor(colors.black)
     monitor.setTextColor(colors.white)
 
-    monitor.setCursorPos(1, height)
-    monitor.write(string.rep(" ", width))
+    monitor.setCursorPos(1, height - 1)
+    monitor.write(string.rep("=", width))
+end
 
-    writeLine(monitor, 2, height, "TAP DEVICE TO SELECT")
+--========================================================
+-- DRAW DEVICE DETAILS
+--========================================================
 
-    monitor.setBackgroundColor(colors.black)
+function Mainframe.drawDeviceDetails()
+
+    local monitor = Mainframe.monitor
+
+    local width, height = monitor.getSize()
+
+    local devices = Mainframe.getDevices()
+
+    local detailsX = math.floor(width * 0.58)
+
+    monitor.setCursorPos(detailsX, 6)
+    monitor.setTextColor(colors.yellow)
+    monitor.write("DEVICE DETAILS")
+
+    monitor.setTextColor(colors.white)
+
+    local device =
+        devices[Mainframe.selectedDevice]
+
+    local lines = {}
+
+    if device then
+
+        lines = {
+            "ID: " .. tostring(device.computer_id),
+            "NAME: " .. tostring(device.sender_name),
+            "TYPE: " .. tostring(device.device_type),
+            "STATUS: " .. tostring(device.connection_status),
+            "LAST CONTACT:",
+            tostring(device.last_communication or "UNKNOWN"),
+            "",
+            "DISCONNECT REASON:",
+            tostring(device.disconnect_reason or "NONE")
+        }
+
+    else
+
+        lines = {
+            "NO DEVICE SELECTED",
+            "",
+            "Touch a device row",
+            "to view its details."
+        }
+
+    end
+
+    local maxLines = height - 8
+
+    for i = 1, maxLines do
+
+        monitor.setCursorPos(detailsX, 7 + i)
+
+        monitor.write(
+            string.rep(" ", width - detailsX + 1)
+        )
+
+        if lines[i] then
+            monitor.setCursorPos(detailsX, 7 + i)
+            monitor.write(lines[i]:sub(1, width - detailsX + 1))
+        end
+    end
+end
+
+--========================================================
+-- DRAW CONSOLE
+--========================================================
+
+function Mainframe.drawConsole()
+
+    if not Mainframe.monitor then
+        return false
+    end
+
+    Mainframe.drawHeader()
+    Mainframe.drawDeviceList()
+    Mainframe.drawDeviceDetails()
+
+    Mainframe.monitor.setBackgroundColor(colors.black)
+    Mainframe.monitor.setTextColor(colors.white)
 
     return true
 end
 
 --========================================================
--- CONSOLE INTERACTION
+-- HANDLE MONITOR TOUCH
 --========================================================
 
-function Mainframe.handleConsoleTouch(side, x, y)
+function Mainframe.handleMonitorTouch(side, x, y)
+
     if side ~= Mainframe.monitorName then
-        return
+        return false
     end
 
-    local devices = Mainframe.Network.getDevices()
-    local deviceIDs = {}
-
-    for id in pairs(devices) do
-        table.insert(deviceIDs, id)
+    if not Mainframe.deviceRows then
+        return false
     end
 
-    table.sort(deviceIDs)
+    local computerID = Mainframe.deviceRows[y]
 
-    local height = Mainframe.monitor.getSize()
+    if computerID then
 
-    local selectedY = 8
-    local index = 1
+        Mainframe.selectedDevice = computerID
 
-    for _, id in ipairs(deviceIDs) do
-        if selectedY >= height - 4 then
-            break
-        end
+        print(
+            "[CONSOLE] Selected device: "
+            .. tostring(computerID)
+        )
 
-        if y >= selectedY and y <= selectedY + 1 then
-            Mainframe.selectedDevice = id
-            Mainframe.drawConsole()
-            return
-        end
+        Mainframe.drawConsole()
 
-        selectedY = selectedY + 2
-        index = index + 1
+        return true
     end
+
+    return false
 end
 
 --========================================================
--- CONSOLE LOOP
+-- RUN CONSOLE
 --========================================================
 
 function Mainframe.runConsole()
-    if not Mainframe.findMonitor() then
-        print("[CONSOLE] No monitor detected.")
-        print("[CONSOLE] Network will continue without monitor.")
+
+    if not Mainframe.monitor then
+        print("[CONSOLE] No monitor connected")
         return
     end
 
-    print("[CONSOLE] Administration Console online.")
-    print("[CONSOLE] Monitor: " .. tostring(Mainframe.monitorName))
+    Mainframe.drawConsole()
+
+    local timer = os.startTimer(2)
 
     while Mainframe.running do
-        Mainframe.drawConsole()
 
-        local timer = os.startTimer(2)
+        local event, p1, p2, p3 = os.pullEvent()
 
-        while Mainframe.running do
-            local event, a, b, c = os.pullEvent()
+        if event == "monitor_touch" then
 
-            if event == "monitor_touch" then
-                Mainframe.handleConsoleTouch(a, b, c)
-            elseif event == "timer" and a == timer then
-                break
-            end
+            Mainframe.handleMonitorTouch(
+                p1,
+                p2,
+                p3
+            )
+
+        elseif event == "timer" and p1 == timer then
+
+            Mainframe.drawConsole()
+
+            timer = os.startTimer(2)
         end
     end
-end
-
---========================================================
--- SYSTEM STATUS
---========================================================
-
-function Mainframe.getStatus()
-    return {
-        name = Mainframe.name,
-        computer_id = os.getComputerID(),
-        computer_label = os.getComputerLabel(),
-        running = Mainframe.running,
-        services = Mainframe.services
-    }
-end
-
-function Mainframe.printStatus()
-    local status = Mainframe.getStatus()
-
-    print("")
-    print("====== MAINFRAME STATUS ======")
-    print("Name: " .. status.name)
-    print("Computer ID: " .. status.computer_id)
-    print("Label: " .. tostring(status.computer_label))
-
-    for service, active in pairs(status.services) do
-        print(
-            service:upper() .. ": " ..
-            (active and "READY" or "OFFLINE")
-        )
-    end
-
-    print("==============================")
 end
 
 --========================================================
@@ -480,40 +490,62 @@ end
 --========================================================
 
 function Mainframe.start()
-    if Mainframe.running then
-        return false, "Mainframe is already running"
-    end
 
-    local success, reason = Mainframe.initialize()
+    local success, message = Mainframe.initialize()
 
     if not success then
-        return false, reason
+        print("[MAINFRAME ERROR] " .. tostring(message))
+        return false
     end
 
-    Mainframe.printStatus()
+    if not Mainframe.monitor then
+        Mainframe.findMonitor()
+    end
 
     Mainframe.running = true
 
-    print("[MAINFRAME] Starting network service...")
-    print("[MAINFRAME] Starting administration console...")
-
-    local networkTask = function()
-        Mainframe.Network.start()
-    end
-
-    local consoleTask = function()
-        Mainframe.runConsole()
-    end
-
-    parallel.waitForAny(networkTask, consoleTask)
-
-    Mainframe.running = false
+    print("[MAINFRAME] Administration console started")
 
     if Mainframe.Network then
-        Mainframe.Network.stop()
+
+        parallel.waitForAll(
+            function()
+                Mainframe.Network.start()
+            end,
+
+            function()
+                Mainframe.runConsole()
+            end
+        )
+
+    else
+
+        Mainframe.runConsole()
+
     end
 
     return true
 end
+
+--========================================================
+-- STOP MAINFRAME
+--========================================================
+
+function Mainframe.stop()
+
+    Mainframe.running = false
+
+    if Mainframe.Network and Mainframe.Network.stop then
+        Mainframe.Network.stop()
+    end
+
+    print("[MAINFRAME] Shutdown requested")
+
+    return true
+end
+
+--========================================================
+-- RETURN MODULE
+--========================================================
 
 return Mainframe
